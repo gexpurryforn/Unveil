@@ -1,0 +1,50 @@
+[
+  {
+    "slug": "example-people-search",
+    "name": "Example People Search (fictional)",
+    "category": "people_search",
+    "regions": ["US"],
+    "privacy_email": "privacy@example.invalid",
+    "opt_out_url": "https://example.invalid/opt-out",
+    "removal_channels": ["email", "web_form"],
+    "verification_notes": "Fictional record for development and tests only.",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://example.invalid/source",
+    "source_license": "example-only",
+    "last_verified_at": null,
+    "status": "active"
+  },
+  {
+    "slug": "example-marketing-data",
+    "name": "Example Marketing Data (fictional)",
+    "category": "marketing",
+    "regions": ["EU", "US"],
+    "privacy_email": "privacy@example.invalid",
+    "opt_out_url": "https://example.invalid/opt-out",
+    "removal_channels": ["email"],
+    "verification_notes": "Fictional record for development and tests only.",
+    "requires_identity_document": false,
+    "parent_company": "Example People Search (fictional)",
+    "source_url": "https://example.invalid/source",
+    "source_license": "example-only",
+    "last_verified_at": null,
+    "status": "active"
+  },
+  {
+    "slug": "example-face-search",
+    "name": "Example Face Search (fictional)",
+    "category": "other",
+    "regions": ["GLOBAL"],
+    "privacy_email": "",
+    "opt_out_url": "https://example.invalid/face-opt-out",
+    "removal_channels": ["web_form"],
+    "verification_notes": "Fictional record demonstrating the asks-too-much flag: excluded by default.",
+    "requires_identity_document": true,
+    "parent_company": "",
+    "source_url": "https://example.invalid/source",
+    "source_license": "example-only",
+    "last_verified_at": null,
+    "status": "active"
+  }
+]
