@@ -11,6 +11,12 @@ Follow-up policy (``next_action_at``, set on entry to SENT):
 - sourced deadline → reminder 3 days before the deadline;
 - unsourced jurisdiction (deadline unknown) → generic 30-day cadence.
 The 30 days is Unveil policy, never presented as a legal deadline.
+
+Actor contract: callers exposing transitions through views MUST pass
+``actor=<requesting user>`` (ownership check + audit emission).
+``actor=None`` is internal/test use only and skips both.
+``Jurisdiction.extension_days`` is informational (a lawful extension
+window); overdue reminders judge at ``deadline_days``.
 """
 
 from datetime import timedelta

@@ -45,8 +45,10 @@ def _load_key() -> bytes:
             raise VaultError("invalid master key encoding") from exc
         if len(key) != 32:
             raise VaultError("master key must be 32 bytes")
-        if env == "prod" and (key == _DEV_FALLBACK_DIGEST or len(set(key)) <= 1):
-            raise VaultError("master key is a known dev value or trivial in prod")
+        if env == "prod" and (
+            key == _DEV_FALLBACK_DIGEST or len(set(key)) < 16
+        ):
+            raise VaultError("master key is a known dev value or too weak in prod")
         return key
     if env != "dev":
         raise VaultError("master key is not configured")

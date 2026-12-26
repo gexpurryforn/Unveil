@@ -85,3 +85,16 @@ class AllowlistRedactorTests(TestCase):
         self.assertTrue(
             AuditEvent.objects.filter(action="auth.login").exists()
         )
+
+
+class AuditValueScrubTests(TestCase):
+    def test_email_like_values_are_scrubbed(self):
+        user = User.objects.create_user("scrub-user", password="x")
+        event = record_event(
+            user,
+            "probe.event",
+            "User",
+            user.pk,
+            {"status": "contact jane@example.org now"},
+        )
+        self.assertNotIn("@", str(event.metadata["status"]))

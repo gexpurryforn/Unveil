@@ -57,3 +57,40 @@ class ProdSettingsTests(SimpleTestCase):
 
     def test_unknown_env_rejected(self):
         self.reload_expecting_error({"UNVEIL_ENV": "staging"})
+
+    def test_prod_rejects_repeated_pattern_secret_key(self):
+        self.reload_expecting_error(
+            {
+                "UNVEIL_ENV": "prod",
+                "UNVEIL_SECRET_KEY": "Ab3!xY9k" * 5,
+                "UNVEIL_MASTER_KEY": VALID_MASTER_KEY,
+            }
+        )
+
+    def test_csrf_cookie_is_httponly(self):
+        try:
+            module = reload_with({"UNVEIL_ENV": "dev"})
+            self.assertTrue(module.CSRF_COOKIE_HTTPONLY)
+        finally:
+            reload_with({"UNVEIL_ENV": "dev"})
+
+    def test_email_settings_from_env(self):
+        try:
+            module = reload_with(
+                {
+                    "UNVEIL_ENV": "dev",
+                    "UNVEIL_EMAIL_HOST": "smtp.example.invalid",
+                    "UNVEIL_EMAIL_USER": "mailer@example.invalid",
+                    "UNVEIL_EMAIL_PASSWORD": "synthetic-not-real",
+                    "UNVEIL_EMAIL_FROM": "unveil@example.invalid",
+                    "UNVEIL_EMAIL_PORT": "2525",
+                    "UNVEIL_EMAIL_USE_TLS": "1",
+                }
+            )
+            self.assertTrue(module.EMAIL_BACKEND.endswith("smtp.EmailBackend"))
+            self.assertEqual(module.EMAIL_HOST, "smtp.example.invalid")
+            self.assertEqual(module.EMAIL_PORT, 2525)
+            self.assertTrue(module.EMAIL_USE_TLS)
+            self.assertEqual(module.DEFAULT_FROM_EMAIL, "unveil@example.invalid")
+        finally:
+            reload_with({"UNVEIL_ENV": "dev"})

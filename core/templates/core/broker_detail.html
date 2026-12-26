@@ -8,7 +8,7 @@
 
 <div class="card">
   <h2>Removal</h2>
-  {% if broker.opt_out_url %}<p>Opt-out page: <a href="{{ broker.opt_out_url }}">{{ broker.opt_out_url }}</a></p>{% endif %}
+  {% if opt_out_url_safe %}<p>Opt-out page: <a href="{{ opt_out_url_safe }}">{{ opt_out_url_safe }}</a></p>{% endif %}
   {% if broker.privacy_email %}<p>Privacy contact: {{ broker.privacy_email }}</p>{% endif %}
   <p>Channels: {{ broker.removal_channels|join:", "|default:"not documented yet" }}</p>
   {% if broker.requires_identity_document %}
@@ -19,7 +19,7 @@
 </div>
 
 <p class="muted">Registry record source:
-{% if broker.source_url %}<a href="{{ broker.source_url }}">{{ broker.source_url }}</a>{% endif %}
+{% if source_url_safe %}<a href="{{ source_url_safe }}">{{ source_url_safe }}</a>{% endif %}
 {% if broker.source_license %}({{ broker.source_license }}){% endif %}
 {% if broker.last_verified_at %}· Last verified {{ broker.last_verified_at }}{% endif %}</p>
 {% endblock %}

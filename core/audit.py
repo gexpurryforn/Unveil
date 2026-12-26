@@ -41,6 +41,9 @@ _TYPE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.]{0,119}")
 _ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
+_EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+
+
 def _clean_value(value):
     if isinstance(value, dict):
         return redact(value)
@@ -48,6 +51,8 @@ def _clean_value(value):
         return [_clean_value(item) for item in value]
     if isinstance(value, (set, frozenset)):
         return [_clean_value(item) for item in value]
+    if isinstance(value, str) and _EMAIL_RE.search(value):
+        return "[redacted]"
     return value
 
 

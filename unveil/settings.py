@@ -19,7 +19,7 @@ if IS_PROD:
         raise RuntimeError(
             "UNVEIL_SECRET_KEY must be set (min. 32 chars) when UNVEIL_ENV=prod"
         )
-    if SECRET_KEY == "dev-only-insecure-key-change-me" or len(set(SECRET_KEY)) < 8:
+    if SECRET_KEY == "dev-only-insecure-key-change-me" or len(set(SECRET_KEY)) < 16:
         raise RuntimeError("UNVEIL_SECRET_KEY is too weak in prod")
 else:
     SECRET_KEY = SECRET_KEY or "dev-only-insecure-key-change-me"
@@ -118,5 +118,22 @@ LOGOUT_REDIRECT_URL = "/accounts/login/"
 SESSION_COOKIE_SECURE = IS_PROD
 CSRF_COOKIE_SECURE = IS_PROD
 SESSION_COOKIE_HTTPONLY = True
-CSRF_COOKIE_HTTPONLY = False
+CSRF_COOKIE_HTTPONLY = True
 SECURE_HSTS_SECONDS = 63072000 if IS_PROD else 0
+
+# Outbound mail (password reset etc.): SMTP when UNVEIL_EMAIL_HOST is set
+# (or in prod), console backend otherwise. Without SMTP configured,
+# password-reset mail is NOT delivered — see docs/security/threat-model.md.
+if os.environ.get("UNVEIL_EMAIL_BACKEND"):
+    EMAIL_BACKEND = os.environ["UNVEIL_EMAIL_BACKEND"]
+elif os.environ.get("UNVEIL_EMAIL_HOST") or IS_PROD:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+EMAIL_HOST = os.environ.get("UNVEIL_EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("UNVEIL_EMAIL_PORT", "25"))
+EMAIL_HOST_USER = os.environ.get("UNVEIL_EMAIL_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("UNVEIL_EMAIL_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("UNVEIL_EMAIL_USE_TLS", "0") == "1"
+DEFAULT_FROM_EMAIL = os.environ.get("UNVEIL_EMAIL_FROM", "webmaster@localhost")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL

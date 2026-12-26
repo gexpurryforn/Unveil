@@ -86,3 +86,11 @@ class CryptoTests(SimpleTestCase):
             )
             with self.assertRaises(VaultError):
                 decrypt_text(token, aad=b"unveil-profile-owner:2")
+
+    def test_prod_rejects_low_distinct_byte_master_key(self):
+        weak = base64.b64encode(b"AB" * 16).decode()
+        with mock.patch.dict(
+            os.environ, {"UNVEIL_ENV": "prod", "UNVEIL_MASTER_KEY": weak}
+        ):
+            with self.assertRaises(VaultError):
+                encrypt_text("synthetic")

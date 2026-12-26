@@ -1,8 +1,10 @@
 # Unveil — Threat Model (living document)
 
-Status: M1 foundation. **Not production security ready.** No independent
+Status: public pre-release `0.1.0a1` (M1 foundation + fresh-review
+hardening, 2026-12-26). **Not production security ready.** No independent
 security audit has been performed; claims stay limited to controls
-implemented and tested in-tree.
+implemented and tested in-tree. Read the limitations section below
+before exposing any instance.
 
 ## Assets
 
@@ -37,9 +39,39 @@ users (spam removal-request volume); future plugin/form automation.
 1. Synthetic identities only in development and tests.
 2. Never log raw profiles, request payloads, or mailbox passwords.
 3. Never sell/monetize identity information; no analytics/telemetry.
-4. Account deletion removes profiles and ciphertext; key destruction
-   makes backups unreadable (documented at deletion time).
+4. Self-service account deletion removes the account and all profiles/
+   ciphertext (audit rows remain detached: actor nulled, ids/timestamps
+   only); key destruction makes backups unreadable (documented at
+   deletion time).
 5. No production-readiness claims without testing + review evidence.
+
+## Pre-release limitations (accurate as of 0.1.0a1)
+
+Verified against the implementation during the 2026-12-26 fresh review:
+
+- No login/signup throttling and no MFA. Do not expose an instance
+  publicly without reverse-proxy rate limiting (M7).
+- Password-reset mail is only delivered when SMTP is configured via
+  `UNVEIL_EMAIL_*` settings; otherwise the console/localhost default
+  silently goes nowhere.
+- Sessions use Django's sliding expiry (2 weeks); there is no absolute
+  session timeout or device list.
+- `lifecycle.transition(actor=None)` skips the ownership check and
+  audit emission — internal/test use only; future views MUST pass the
+  requesting user as actor (no transition views exist yet).
+- Audit values stored under allowlisted keys are trusted-internal
+  (email-shaped strings are scrubbed as defense in depth).
+  Profile-payload reads are not audit-logged (no read views exist in M1).
+- Weak-pattern secrets: prod rejects short/low-diversity keys, but an
+  operator-supplied predictable-yet-diverse secret is still possible —
+  always generate with `secrets.token_urlsafe`/token_bytes (`.env.example`).
+- The Docker image runs Django's dev server as root on a mutable base
+  tag (documented dev-grade scaffold; gunicorn/non-root/digest pinning
+  tracked for M7 with CI).
+- `/admin/` is reachable with user credentials; no staff accounts exist
+  by default — create none unless needed and restrict at the proxy.
+- `Jurisdiction.extension_days` is informational; overdue reminders
+  judge at `deadline_days` (a lawful broker extension reads as due).
 
 ## Residual risks (accepted/open)
 
