@@ -1,7 +1,7 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-26 (M1 in progress). Read this first in any new
-session; update after every meaningful change.
+Last updated: 2026-12-26 (M1 implemented; final-review fix pass applied).
+Read this first in any new session; update after every meaningful change.
 
 ## Mission
 

@@ -17,6 +17,7 @@ identity documents or operate a public instance from this milestone.
 Python 3.11+ required.
 
 ```bash
+export UNVEIL_ENV=dev   # Windows PowerShell: $env:UNVEIL_ENV='dev'
 python -m venv .venv
 # Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt

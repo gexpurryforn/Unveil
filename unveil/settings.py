@@ -5,20 +5,44 @@ import dj_database_url
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-ENV = os.environ.get("UNVEIL_ENV", "dev")
+# Fail-closed: an unset or unknown environment is production. Dev
+# conveniences (DEBUG, known fallback secrets, any-host) require an
+# explicit UNVEIL_ENV=dev.
+ENV = os.environ.get("UNVEIL_ENV", "prod").strip().lower()
+if ENV not in ("dev", "prod"):
+    raise RuntimeError("UNVEIL_ENV must be 'dev' or 'prod'")
 IS_PROD = ENV != "dev"
 
 SECRET_KEY = os.environ.get("UNVEIL_SECRET_KEY", "")
-if not SECRET_KEY:
-    if IS_PROD:
-        raise RuntimeError("UNVEIL_SECRET_KEY is required outside dev")
-    SECRET_KEY = "dev-only-insecure-key-change-me"
+if IS_PROD:
+    if len(SECRET_KEY) < 32:
+        raise RuntimeError(
+            "UNVEIL_SECRET_KEY must be set (min. 32 chars) when UNVEIL_ENV=prod"
+        )
+    if SECRET_KEY == "dev-only-insecure-key-change-me" or len(set(SECRET_KEY)) < 8:
+        raise RuntimeError("UNVEIL_SECRET_KEY is too weak in prod")
+else:
+    SECRET_KEY = SECRET_KEY or "dev-only-insecure-key-change-me"
 
-DEBUG = os.environ.get("UNVEIL_DEBUG", "0") == "1" or not IS_PROD
+if IS_PROD:
+    from core.crypto import VaultError, ensure_key_configured
 
-ALLOWED_HOSTS = [
-    h.strip() for h in os.environ.get("UNVEIL_ALLOWED_HOSTS", "*").split(",") if h.strip()
-]
+    try:
+        ensure_key_configured()
+    except VaultError as exc:
+        raise RuntimeError(f"UNVEIL_MASTER_KEY: {exc}") from exc
+
+DEBUG = not IS_PROD
+
+_raw_hosts = os.environ.get("UNVEIL_ALLOWED_HOSTS", "")
+ALLOWED_HOSTS = [h.strip() for h in _raw_hosts.split(",") if h.strip()]
+if IS_PROD:
+    if not ALLOWED_HOSTS:
+        ALLOWED_HOSTS = ["localhost"]
+    if "*" in ALLOWED_HOSTS:
+        raise RuntimeError("UNVEIL_ALLOWED_HOSTS must not contain '*' in prod")
+elif not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ["*"]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -37,8 +61,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
 ]
 
 ROOT_URLCONF = "unveil.urls"

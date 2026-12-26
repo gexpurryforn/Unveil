@@ -21,15 +21,15 @@ users (spam removal-request volume); future plugin/form automation.
 
 | Threat | Control |
 |---|---|
-| DB/backup theft exposes profiles | AES-256-GCM field encryption, separate master key custody; ciphertext format versioned (`v1:`) |
-| Cross-user data access | Every query scoped by owner; views login-required; isolation tests |
+| DB/backup theft exposes profiles | AES-256-GCM field encryption, separate master key custody; ciphertext bound to the owning user (AAD); format prefixed `v1:` — key rotation is NOT implemented yet (rotating the master key orphans ciphertext; re-encryption tooling is required before real payloads) |
+| Cross-user data access | Owner-scoped helpers (`profiles_for`/`exposures_for`/`requests_for`) + actor checks on transitions; views login-required; isolation tests. Broker directory is shared reference data, intentionally unscoped |
 | Session theft / CSRF | Django sessions, CSRF middleware, secure/HttpOnly cookie flags in prod settings |
 | Weak passwords / credential stuffing | Django PBKDF2 hashing; hosted deployment adds rate limiting + MFA roadmap (M7) |
-| Sensitive data in logs | Audit metadata redactor; rule: never log profile payloads, email bodies, passwords; log review in PRs |
+| Sensitive data in logs | Audit metadata allowlist redactor (ids/slugs/states/counts only, any nesting); events emitted on lifecycle transitions (with actor) and logins; rule: never log profile payloads, email bodies, passwords; log review in PRs |
 | Request sent without consent | Explicit user approval state before any send; no auto-send defaults |
 | Malicious removal requests / hosted abuse | Per-user send budgets, rate limits, account suspension path (M3/hosted ops) |
 | Identity-document over-collection | Brokers flagged `requires_identity_document`; excluded by default (optout lesson); never ask SSN/ID beyond broker's own process |
-| Crypto misuse | AESGCM with fresh random nonce per value; tamper ⇒ decrypt failure; key rotation by version prefix |
+| Crypto misuse | AESGCM with fresh random nonce per value and owner-bound AAD; tamper/transplant ⇒ opaque decrypt failure. `v1:` prefix reserves rotation; a keyring is not implemented (see DB-theft row) |
 | Dependency compromise | Pinned requirements, minimal deps, `pip-audit` in CI roadmap |
 
 ## Non-negotiable rules

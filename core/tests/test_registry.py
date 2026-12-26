@@ -104,3 +104,59 @@ class SeedFileTests(TestCase):
                 broker.privacy_email.endswith("@example.invalid")
                 or broker.privacy_email == ""
             )
+
+
+class RegistryHardeningTests(TestCase):
+    def test_partial_import_rolls_back(self):
+        good = broker_payload()
+        good2 = broker_payload(slug="example-two", name="Example Two (fictional)")
+        bad = broker_payload(slug="example-bad")
+        del bad["name"]
+        with self.assertRaises(RegistryError):
+            import_brokers(write_json([good, good2, bad]))
+        self.assertEqual(Broker.objects.count(), 0)
+
+    def test_create_requires_provenance(self):
+        payload = broker_payload()
+        del payload["source_license"]
+        with self.assertRaises(RegistryError):
+            import_brokers(write_json([payload]))
+        self.assertEqual(Broker.objects.count(), 0)
+
+    def test_partial_update_preserves_provenance(self):
+        import_brokers(write_json([broker_payload()]))
+        minimal = {"slug": "example-people-search", "name": "Renamed Example"}
+        import_brokers(write_json([minimal]))
+        broker = Broker.objects.get()
+        self.assertEqual(broker.name, "Renamed Example")
+        self.assertEqual(broker.source_url, "https://example.invalid/source")
+        self.assertEqual(broker.source_license, "example-only")
+
+    def test_javascript_url_rejected(self):
+        payload = broker_payload(opt_out_url="javascript:alert(1)")
+        with self.assertRaises(RegistryError):
+            import_brokers(write_json([payload]))
+
+    def test_bad_category_rejected(self):
+        payload = broker_payload(category="unknown_cat")
+        with self.assertRaises(RegistryError):
+            import_brokers(write_json([payload]))
+
+    def test_bad_slug_rejected(self):
+        payload = broker_payload(slug="Bad Slug!")
+        with self.assertRaises(RegistryError):
+            import_brokers(write_json([payload]))
+
+    def test_non_dict_record_rejected_as_registry_error(self):
+        with self.assertRaises(RegistryError):
+            import_brokers(write_json(["not-a-dict"]))
+
+    def test_string_deadline_rejected(self):
+        rec = {
+            "code": "EU",
+            "name": "European Union",
+            "law_name": "GDPR",
+            "deadline_days": "30",
+        }
+        with self.assertRaises(RegistryError):
+            import_jurisdictions(write_json([rec]))

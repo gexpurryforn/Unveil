@@ -8,13 +8,14 @@ services:
       UNVEIL_SECRET_KEY: "${UNVEIL_SECRET_KEY:?set UNVEIL_SECRET_KEY in .env}"
       UNVEIL_MASTER_KEY: "${UNVEIL_MASTER_KEY:?set UNVEIL_MASTER_KEY in .env}"
       UNVEIL_ALLOWED_HOSTS: "${UNVEIL_ALLOWED_HOSTS:-localhost}"
-      DATABASE_URL: "sqlite:////app/data/db.sqlite3"
+      DATABASE_URL: "sqlite:////app/instance/db.sqlite3"
     volumes:
-      - unveil-data:/app/data
+      - unveil-data:/app/instance
 
-  # Optional PostgreSQL for larger/hosted installs:
+  # Optional PostgreSQL for larger/hosted installs. NOTE: starting the
+  # db service alone does NOT switch the app — also change the app's
+  # DATABASE_URL above to postgres://unveil:***@db:5432/unveil.
   #   docker compose --profile postgres up
-  # then set DATABASE_URL=postgres://unveil:***@db:5432/unveil on app.
   db:
     image: postgres:16-alpine
     profiles: ["postgres"]

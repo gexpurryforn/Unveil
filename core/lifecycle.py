@@ -3,12 +3,22 @@
 Core invariant (from prior-art research): submission, broker replies,
 broker-claimed removal, and independently verified removal are distinct
 states. ``VERIFIED_REMOVED`` demands an explicit re-check (``verified=True``
-from a plausible state) — there is no shortcut from ``sent``.
+from a plausible state) — there is no shortcut from ``sent``. Re-sends
+after denial/reappearance must pass through ``APPROVED`` again: approval
+is the authorization gate for every submission.
+
+Follow-up policy (``next_action_at``, set on entry to SENT):
+- sourced deadline → reminder 3 days before the deadline;
+- unsourced jurisdiction (deadline unknown) → generic 30-day cadence.
+The 30 days is Unveil policy, never presented as a legal deadline.
 """
 
 from datetime import timedelta
 
+from django.core.exceptions import PermissionDenied
 from django.utils import timezone
+
+from .audit import record_event
 
 STATES = [
     "DRAFT",
@@ -34,6 +44,7 @@ ALLOWED_TRANSITIONS = {
         "NEEDS_USER",
         "DENIED",
         "BROKER_CLAIMS_REMOVED",
+        "CLOSED_NO_MATCH",
         "WITHDRAWN",
     },
     "ACKNOWLEDGED": {
@@ -41,6 +52,7 @@ ALLOWED_TRANSITIONS = {
         "NEEDS_USER",
         "DENIED",
         "BROKER_CLAIMS_REMOVED",
+        "VERIFIED_REMOVED",
         "WITHDRAWN",
     },
     "PROCESSING": {
@@ -48,19 +60,22 @@ ALLOWED_TRANSITIONS = {
         "DENIED",
         "BROKER_CLAIMS_REMOVED",
         "VERIFIED_REMOVED",
+        "CLOSED_NO_MATCH",
         "WITHDRAWN",
     },
-    "NEEDS_USER": {"PROCESSING", "SENT", "WITHDRAWN"},
-    "DENIED": {"SENT", "WITHDRAWN"},
+    "NEEDS_USER": {"PROCESSING", "WITHDRAWN"},
+    "DENIED": {"APPROVED", "WITHDRAWN"},
     "BROKER_CLAIMS_REMOVED": {"VERIFIED_REMOVED", "REAPPEARED"},
     "VERIFIED_REMOVED": {"REAPPEARED"},
-    "REAPPEARED": {"APPROVED", "SENT", "WITHDRAWN"},
+    "REAPPEARED": {"APPROVED", "WITHDRAWN"},
     "CLOSED_NO_MATCH": set(),
     "WITHDRAWN": set(),
 }
 
 VERIFIABLE_FROM = {"ACKNOWLEDGED", "PROCESSING", "BROKER_CLAIMS_REMOVED"}
 OVERDUE_STATES = {"SENT", "ACKNOWLEDGED", "PROCESSING"}
+FOLLOWUP_CADENCE_DAYS = 30
+REMINDER_LEAD_DAYS = 3
 
 
 class InvalidTransition(Exception):
@@ -88,9 +103,18 @@ def is_overdue(request, now):
     return now > deadline
 
 
-def transition(request, new_state, *, verified=False, now=None):
+def _check_actor(request, actor):
+    if actor is None:
+        return
+    actor_id = getattr(actor, "pk", actor)
+    if request.profile.owner_id != actor_id:
+        raise PermissionDenied("removal request belongs to another user")
+
+
+def transition(request, new_state, *, verified=False, actor=None, now=None):
     now = now or timezone.now()
     current = request.state
+    _check_actor(request, actor)
     if new_state not in STATES:
         raise InvalidTransition(f"unknown state: {new_state}")
     if new_state == "VERIFIED_REMOVED":
@@ -109,5 +133,24 @@ def transition(request, new_state, *, verified=False, now=None):
         request.deadline_at = compute_deadline(
             now, getattr(request, "jurisdiction", None)
         )
+        if request.deadline_at is not None:
+            request.next_action_at = max(
+                request.deadline_at - timedelta(days=REMINDER_LEAD_DAYS), now
+            )
+        else:
+            request.next_action_at = now + timedelta(days=FOLLOWUP_CADENCE_DAYS)
     request.save()
+    if actor is not None:
+        record_event(
+            actor,
+            "request.transition",
+            "RemovalRequest",
+            request.pk,
+            {
+                "from_state": current,
+                "to_state": new_state,
+                "broker_slug": request.broker.slug,
+                "jurisdiction_code": request.jurisdiction.code,
+            },
+        )
     return request

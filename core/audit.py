@@ -1,56 +1,90 @@
-"""Audit events with mandatory metadata redaction.
+"""Audit events with allowlist-based metadata redaction.
 
-Rule: sensitive payloads (profile data, email bodies, credentials)
-never enter the audit trail — only ids, slugs, states, and counts.
+Only an explicit allowlist of inert keys (ids, slugs, states, counts)
+may enter the audit trail. Everything else — emails, names, addresses,
+free-text notes, credentials — is dropped by construction, at any
+nesting level. The trail is emitted by lifecycle transitions (with an
+actor) and by the auth login signal.
 """
+
+import re
 
 from .models import AuditEvent
 
-_SENSITIVE_PARTS = (
-    "password",
-    "secret",
-    "token",
-    "payload",
-    "profile",
-    "email_body",
-    "body",
-    "smtp",
-    "authorization",
-    "cookie",
-    "credential",
-)
+SAFE_KEYS = {
+    "id",
+    "profile_id",
+    "broker_id",
+    "request_id",
+    "exposure_id",
+    "user_id",
+    "broker_slug",
+    "jurisdiction_code",
+    "state",
+    "from_state",
+    "to_state",
+    "status",
+    "action",
+    "target_type",
+    "target_id",
+    "channel",
+    "confidence",
+    "count",
+    "outcome",
+    "deadline_days",
+    "slug",
+    "category",
+}
+
+_ACTION_RE = re.compile(r"[a-z][a-z0-9_.]{0,119}")
+_TYPE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.]{0,119}")
+_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
-def _is_sensitive(key) -> bool:
-    lowered = str(key).lower()
-    return any(part in lowered for part in _SENSITIVE_PARTS)
+def _clean_value(value):
+    if isinstance(value, dict):
+        return redact(value)
+    if isinstance(value, (list, tuple)):
+        return [_clean_value(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return [_clean_value(item) for item in value]
+    return value
 
 
 def redact(metadata):
-    """Return a copy of metadata with sensitive keys removed (recursively)."""
+    """Keep only allowlisted keys (recursively); drop everything else."""
     if not isinstance(metadata, dict):
         return {}
-    cleaned = {}
-    for key, value in metadata.items():
-        if _is_sensitive(key):
-            continue
-        if isinstance(value, dict):
-            cleaned[key] = redact(value)
-        elif isinstance(value, list):
-            cleaned[key] = [
-                redact(item) if isinstance(item, dict) else item for item in value
-            ]
-        else:
-            cleaned[key] = value
-    return cleaned
+    return {
+        key: _clean_value(value)
+        for key, value in metadata.items()
+        if str(key).lower() in SAFE_KEYS
+    }
 
 
 def record_event(user, action, target_type="", target_id="", metadata=None):
-    actor = user if user is not None and getattr(user, "is_authenticated", False) else None
+    actor = (
+        user
+        if user is not None and getattr(user, "is_authenticated", False)
+        else None
+    )
+    clean_action = str(action)
+    if not _ACTION_RE.fullmatch(clean_action):
+        clean_action = "unknown.action"
+    clean_type = str(target_type)
+    if clean_type and not _TYPE_RE.fullmatch(clean_type):
+        clean_type = ""
+    clean_id = str(target_id)
+    if clean_id and not _ID_RE.fullmatch(clean_id):
+        clean_id = ""
     return AuditEvent.objects.create(
         actor=actor,
-        action=action,
-        target_type=target_type,
-        target_id=str(target_id),
+        action=clean_action,
+        target_type=clean_type,
+        target_id=clean_id,
         metadata=redact(metadata or {}),
     )
+
+
+def on_user_logged_in(sender, user, request, **kwargs):
+    record_event(user, "auth.login", "User", user.pk, {})

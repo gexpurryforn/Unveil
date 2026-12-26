@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import os
 from unittest import mock
 
@@ -6,8 +7,13 @@ from django.test import SimpleTestCase
 
 from core.crypto import VaultError, decrypt_text, encrypt_text
 
-KEY_A = base64.b64encode(b"A" * 32).decode()
-KEY_B = base64.b64encode(b"B" * 32).decode()
+# Non-trivial keys: distinct bytes, not dev-derived, not repeated-byte.
+KEY_A = base64.b64encode(bytes(range(32))).decode()
+KEY_B = base64.b64encode(bytes(range(32, 64))).decode()
+DEV_DERIVED_KEY = base64.b64encode(
+    hashlib.sha256(b"unveil-dev-insecure-key").digest()
+).decode()
+ZERO_KEY = base64.b64encode(b"\x00" * 32).decode()
 
 
 class CryptoTests(SimpleTestCase):
@@ -45,3 +51,38 @@ class CryptoTests(SimpleTestCase):
         with mock.patch.dict(os.environ, env, clear=True):
             with self.assertRaises(VaultError):
                 encrypt_text("synthetic")
+
+    def test_truncated_nonce_rejected_as_vault_error(self):
+        with mock.patch.dict(os.environ, {"UNVEIL_MASTER_KEY": KEY_A}):
+            token = encrypt_text("synthetic payload")
+            parts = token.split(":")
+            truncated = f"v1:AA==:{parts[2]}"
+            with self.assertRaises(VaultError):
+                decrypt_text(truncated)
+            with self.assertRaises(VaultError):
+                decrypt_text(f"v1::{parts[2]}")
+
+    def test_prod_rejects_dev_derived_key(self):
+        with mock.patch.dict(
+            os.environ,
+            {"UNVEIL_ENV": "prod", "UNVEIL_MASTER_KEY": DEV_DERIVED_KEY},
+        ):
+            with self.assertRaises(VaultError):
+                encrypt_text("synthetic")
+
+    def test_prod_rejects_all_zero_key(self):
+        with mock.patch.dict(
+            os.environ,
+            {"UNVEIL_ENV": "prod", "UNVEIL_MASTER_KEY": ZERO_KEY},
+        ):
+            with self.assertRaises(VaultError):
+                encrypt_text("synthetic")
+
+    def test_aad_mismatch_rejected(self):
+        with mock.patch.dict(os.environ, {"UNVEIL_MASTER_KEY": KEY_A}):
+            token = encrypt_text("synthetic", aad=b"unveil-profile-owner:1")
+            self.assertEqual(
+                decrypt_text(token, aad=b"unveil-profile-owner:1"), "synthetic"
+            )
+            with self.assertRaises(VaultError):
+                decrypt_text(token, aad=b"unveil-profile-owner:2")

@@ -1,8 +1,15 @@
 """Field-level encryption for identity profiles (AES-256-GCM).
 
 Token format: ``v1:<base64 nonce>:<base64 ciphertext>``. The version
-prefix lets the master key rotate later without guessing formats.
-Errors are opaque: a VaultError never carries key material or plaintext.
+prefix is reserved for future key rotation; rotation itself is NOT
+implemented yet (see docs/architecture.md) — rotating UNVEIL_MASTER_KEY
+orphans existing ciphertext until a re-encryption tool exists.
+
+Fail-closed environment handling: UNVEIL_ENV must be ``dev`` or ``prod``
+(default ``prod``). Dev fallbacks (deterministic known key) are only
+available under explicit ``UNVEIL_ENV=dev`` and are rejected in prod,
+along with trivial keys (all-zero / single repeated byte).
+Errors are opaque: VaultError never carries key material or plaintext.
 """
 
 import base64
@@ -13,32 +20,49 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 VERSION = "v1"
+VALID_ENVS = {"dev", "prod"}
+_DEV_FALLBACK_DIGEST = hashlib.sha256(b"unveil-dev-insecure-key").digest()
 
 
 class VaultError(Exception):
     pass
 
 
+def env_name() -> str:
+    raw = os.environ.get("UNVEIL_ENV", "prod").strip().lower()
+    if raw not in VALID_ENVS:
+        raise VaultError("UNVEIL_ENV must be 'dev' or 'prod'")
+    return raw
+
+
 def _load_key() -> bytes:
+    env = env_name()
     raw = os.environ.get("UNVEIL_MASTER_KEY", "")
     if raw:
         try:
-            key = base64.b64decode(raw, validate=True)
+            key = base64.b64decode("".join(raw.split()), validate=True)
         except Exception as exc:
             raise VaultError("invalid master key encoding") from exc
         if len(key) != 32:
             raise VaultError("master key must be 32 bytes")
+        if env == "prod" and (key == _DEV_FALLBACK_DIGEST or len(set(key)) <= 1):
+            raise VaultError("master key is a known dev value or trivial in prod")
         return key
-    if os.environ.get("UNVEIL_ENV", "dev") != "dev":
+    if env != "dev":
         raise VaultError("master key is not configured")
     # Dev-only deterministic fallback; never used outside UNVEIL_ENV=dev.
-    return hashlib.sha256(b"unveil-dev-insecure-key").digest()
+    return _DEV_FALLBACK_DIGEST
 
 
-def encrypt_text(plaintext: str) -> str:
+def ensure_key_configured() -> None:
+    """Validate key configuration at startup (settings import in prod)."""
+    _load_key()
+
+
+def encrypt_text(plaintext: str, aad: bytes | None = None) -> str:
     key = _load_key()
     nonce = os.urandom(12)
-    ciphertext = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), None)
+    ciphertext = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), aad)
     return ":".join(
         [
             VERSION,
@@ -48,7 +72,7 @@ def encrypt_text(plaintext: str) -> str:
     )
 
 
-def decrypt_text(token: str) -> str:
+def decrypt_text(token: str, aad: bytes | None = None) -> str:
     parts = token.split(":")
     if len(parts) != 3 or parts[0] != VERSION:
         raise VaultError("unrecognized ciphertext format")
@@ -57,8 +81,10 @@ def decrypt_text(token: str) -> str:
         ciphertext = base64.b64decode(parts[2], validate=True)
     except Exception as exc:
         raise VaultError("decryption failed") from exc
+    if len(nonce) != 12:
+        raise VaultError("decryption failed")
     try:
-        plaintext = AESGCM(_load_key()).decrypt(nonce, ciphertext, None)
-    except InvalidTag as exc:
+        plaintext = AESGCM(_load_key()).decrypt(nonce, ciphertext, aad)
+        return plaintext.decode("utf-8")
+    except (InvalidTag, ValueError, UnicodeDecodeError) as exc:
         raise VaultError("decryption failed") from exc
-    return plaintext.decode("utf-8")

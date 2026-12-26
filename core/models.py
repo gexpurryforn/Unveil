@@ -3,7 +3,7 @@ import json
 from django.conf import settings
 from django.db import models
 
-from .crypto import decrypt_text, encrypt_text
+from .crypto import VaultError, decrypt_text, encrypt_text
 
 
 class Jurisdiction(models.Model):
@@ -78,13 +78,20 @@ class IdentityProfile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def _aad(self) -> bytes:
+        # Bind ciphertext to the owning user: a payload transplanted into
+        # another user's profile (DB-write attacker) will not decrypt.
+        return f"unveil-profile-owner:{self.owner_id}".encode("utf-8")
+
     def set_payload(self, payload: dict) -> None:
-        self.payload_encrypted = encrypt_text(json.dumps(payload))
+        if not self.owner_id:
+            raise VaultError("profile owner is required before encryption")
+        self.payload_encrypted = encrypt_text(json.dumps(payload), aad=self._aad())
 
     def get_payload(self) -> dict:
         if not self.payload_encrypted:
             return {}
-        return json.loads(decrypt_text(self.payload_encrypted))
+        return json.loads(decrypt_text(self.payload_encrypted, aad=self._aad()))
 
     def __str__(self):
         return self.label
@@ -93,6 +100,16 @@ class IdentityProfile(models.Model):
 def profiles_for(user):
     """Owner-scoped profile queryset — the only sanctioned entry point."""
     return IdentityProfile.objects.filter(owner=user).order_by("label")
+
+
+def exposures_for(user):
+    """Owner-scoped exposure queryset (via the owning profile)."""
+    return Exposure.objects.filter(profile__owner=user)
+
+
+def requests_for(user):
+    """Owner-scoped removal-request queryset (via the owning profile)."""
+    return RemovalRequest.objects.filter(profile__owner=user)
 
 
 class Exposure(models.Model):
@@ -199,6 +216,21 @@ class RemovalRequest(models.Model):
     next_action_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    def clean(self):
+        super().clean()
+        if self.exposure_id:
+            from django.core.exceptions import ValidationError
+
+            exposure = self.exposure
+            if exposure.profile_id != self.profile_id:
+                raise ValidationError(
+                    {"exposure": "Exposure belongs to a different profile."}
+                )
+            if exposure.broker_id != self.broker_id:
+                raise ValidationError(
+                    {"exposure": "Exposure is for a different broker."}
+                )
 
     def __str__(self):
         return f"{self.broker.slug} [{self.state}]"
