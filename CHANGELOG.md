@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes are documented here. Format follows
+[Keep a Changelog](https://keepachangelog.com/); versions follow
+[Semver](https://semver.org/) (pre-releases: `0.1.0aN`).
+
+## [0.1.0a1] — 2026-12-26
+
+Public pre-release of the M1 foundation. **Not production ready** —
+see "Known limitations" in `docs/security/threat-model.md`.
+
+### Added
+
+- Encrypted identity vault (AES-256-GCM, owner-bound ciphertext),
+  broker registry with provenance, jurisdiction seed data
+  (deadlines only where sourced), removal-request lifecycle
+  (broker-claimed ≠ independently verified), owner-scoped dashboard,
+  broker directory, signup/login, self-service account deletion.
+- Redacted (allowlist) audit trail emitted on logins and lifecycle
+  transitions.
+- Docker self-host scaffold (SQLite default, optional PostgreSQL),
+  AGPL-3.0 license, governance docs (`SECURITY.md`, `CONTRIBUTING.md`).
+
+### Changed (fresh-review hardening)
+
+- Fail-closed production config: unknown/unset `UNVEIL_ENV` is prod;
+  weak/known-pattern secrets and wildcard hosts rejected at startup.
+- Signup is anonymous-only with lowercase-normalized usernames.
+- Registry imports are atomic and validated (URL schemes, categories,
+  provenance required on create, preserved on partial updates).
+- Dockerfile uses a COPY whitelist + `.dockerignore` (no baked secrets).
+
+### Known limitations
+
+- No real broker integrations yet (M2 registry, M3 email loop) —
+  seeded brokers are fictional examples.
+- No login throttling/MFA; password-reset mail needs SMTP config;
+  dev-grade Docker server. Full list: `docs/security/threat-model.md`.

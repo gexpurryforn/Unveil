@@ -5,12 +5,14 @@ your information is exposed, submit broker opt-out/deletion requests,
 track them against legal deadlines, verify removals, and catch
 reappearances. Self-hostable; no subscriptions, no paywalled privacy.
 
-**Status: M1 foundation.** The data model, encrypted vault, registry,
+**Status: public pre-release `0.1.0a1` (M1 foundation).** For evaluation
+and self-host testing only. The data model, encrypted vault, registry,
 request lifecycle, and dashboard exist with a passing test suite.
 Real broker sending (email loop M3, discovery M4, web forms M5) is not
 implemented yet — see `docs/roadmap.md`. **Not production security
-ready; no security audit has been performed.** Do not enter real
-identity documents or operate a public instance from this milestone.
+ready; no security audit has been performed.** Read the limitations in
+`docs/security/threat-model.md` before exposing any instance; do not
+enter real identity documents.
 
 ## Quickstart (local, SQLite)
 
