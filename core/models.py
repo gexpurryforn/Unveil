@@ -60,6 +60,51 @@ class Broker(models.Model):
         return self.name
 
 
+class BrokerFact(models.Model):
+    """One provenance-tiered claim about a broker (M2 registry design).
+
+    Basis tiers keep epistemic status explicit per claim:
+    ``verified`` (checked against a primary source), ``sourced``
+    (taken from the cited source), ``inferred`` (reasoned, not stated),
+    ``unknown`` (not established — never silently upgraded).
+    """
+
+    BASIS_CHOICES = [
+        ("verified", "Verified"),
+        ("sourced", "Sourced"),
+        ("inferred", "Inferred"),
+        ("unknown", "Unknown"),
+    ]
+
+    broker = models.ForeignKey(
+        Broker, on_delete=models.CASCADE, related_name="facts"
+    )
+    field_name = models.CharField(max_length=64)
+    basis = models.CharField(max_length=16, choices=BASIS_CHOICES)
+    summary = models.TextField()
+    source_url = models.URLField(blank=True)
+    source_license = models.CharField(max_length=120, blank=True)
+    checked_at = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["field_name", "basis"]
+
+    @property
+    def safe_source_url(self):
+        from urllib.parse import urlparse
+
+        parsed = urlparse(self.source_url or "")
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            return self.source_url
+        return ""
+
+    def __str__(self):
+        return f"{self.field_name} [{self.basis}]"
+
+
 class IdentityProfile(models.Model):
     """A user's identity record for matching/removal.
 

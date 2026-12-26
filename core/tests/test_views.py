@@ -1,7 +1,13 @@
 from django.contrib.auth.models import User
 from django.test import TestCase
 
-from core.models import Broker, IdentityProfile, Jurisdiction, RemovalRequest
+from core.models import (
+    Broker,
+    BrokerFact,
+    IdentityProfile,
+    Jurisdiction,
+    RemovalRequest,
+)
 
 
 class HealthAndAccessTests(TestCase):
@@ -168,3 +174,27 @@ class BrokerUrlSanitizationTests(TestCase):
         response = self.client.get("/brokers/probe-broker/")
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'href="javascript:')
+
+
+class BrokerFactDetailTests(TestCase):
+    def test_detail_shows_fact_basis_and_summary(self):
+        broker = Broker.objects.create(
+            slug="fact-broker",
+            name="Fact Broker (fictional)",
+            source_url="https://example.invalid/src",
+            source_license="example-only",
+        )
+        BrokerFact.objects.create(
+            broker=broker,
+            field_name="opt_out_url",
+            basis="sourced",
+            summary="Listed on the example registry page.",
+            source_url="https://example.invalid/source",
+            source_license="example-only",
+        )
+        user = User.objects.create_user("fact-viewer", password="x")
+        self.client.force_login(user)
+        response = self.client.get("/brokers/fact-broker/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Listed on the example registry page.")
+        self.assertContains(response, "sourced")

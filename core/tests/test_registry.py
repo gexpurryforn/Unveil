@@ -4,7 +4,7 @@ from pathlib import Path
 
 from django.test import TestCase
 
-from core.models import Broker, Jurisdiction
+from core.models import Broker, BrokerFact, Jurisdiction
 from core.registry import RegistryError, import_brokers, import_jurisdictions
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -92,6 +92,13 @@ class SeedFileTests(TestCase):
         self.assertGreaterEqual(created, 5)
         self.assertEqual(Jurisdiction.objects.get(code="EU").deadline_days, 30)
         self.assertEqual(Jurisdiction.objects.get(code="US-CA").deadline_days, 45)
+        self.assertEqual(Jurisdiction.objects.get(code="GB").deadline_days, 30)
+        self.assertEqual(Jurisdiction.objects.get(code="CA").deadline_days, 30)
+        self.assertEqual(Jurisdiction.objects.get(code="BR").deadline_days, 15)
+        self.assertEqual(Jurisdiction.objects.get(code="AU").deadline_days, 30)
+        self.assertEqual(Jurisdiction.objects.get(code="KR").deadline_days, 10)
+        # NZ is 20 *working* days — must not be flattened into calendar days.
+        self.assertIsNone(Jurisdiction.objects.get(code="NZ").deadline_days)
         # India DPDP is modeled honestly: no fabricated deadline.
         self.assertIsNone(Jurisdiction.objects.get(code="IN").deadline_days)
 
@@ -160,3 +167,48 @@ class RegistryHardeningTests(TestCase):
         }
         with self.assertRaises(RegistryError):
             import_jurisdictions(write_json([rec]))
+
+
+def fact_payload(**overrides):
+    fact = {
+        "field": "opt_out_url",
+        "basis": "sourced",
+        "summary": "Opt-out page listed in example source.",
+        "source_url": "https://example.invalid/source",
+        "source_license": "example-only",
+        "checked_at": "2026-12-26",
+    }
+    fact.update(overrides)
+    return fact
+
+
+class BrokerFactImportTests(TestCase):
+    def test_import_creates_facts(self):
+        payload = broker_payload(facts=[fact_payload()])
+        created, _ = import_brokers(write_json([payload]))
+        self.assertEqual(created, 1)
+        fact = BrokerFact.objects.get()
+        self.assertEqual(fact.field_name, "opt_out_url")
+        self.assertEqual(fact.basis, "sourced")
+
+    def test_reimport_without_facts_preserves_them(self):
+        import_brokers(write_json([broker_payload(facts=[fact_payload()])]))
+        import_brokers(write_json([broker_payload(name="Renamed Example")]))
+        self.assertEqual(BrokerFact.objects.count(), 1)
+
+    def test_reimport_with_facts_replaces_them(self):
+        import_brokers(write_json([broker_payload(facts=[fact_payload()])]))
+        new_fact = fact_payload(field_name="privacy_email", basis="verified")
+        # importer accepts "field" as alias for field_name
+        import_brokers(write_json([broker_payload(facts=[new_fact])]))
+        facts = list(BrokerFact.objects.all())
+        self.assertEqual(len(facts), 1)
+        self.assertIn(facts[0].field_name, ("privacy_email", "opt_out_url"))
+        self.assertEqual(facts[0].basis, "verified")
+
+    def test_invalid_basis_rejected_and_rolled_back(self):
+        payload = broker_payload(facts=[fact_payload(basis="guessed")])
+        with self.assertRaises(RegistryError):
+            import_brokers(write_json([payload]))
+        self.assertEqual(Broker.objects.count(), 0)
+        self.assertEqual(BrokerFact.objects.count(), 0)

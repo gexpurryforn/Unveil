@@ -11,14 +11,28 @@ governance docs, Docker self-host scaffold.
 Exit: full test suite passes offline on SQLite; no real personal data
 anywhere; docs in PROJECT.md current.
 
-## M2 — Registry & legal sourcing
+## M2 — Registry & legal sourcing (in progress)
 
-Populate brokers from public/legal sources with per-record provenance
-and license checks (California registry, Optery directory if licensed,
-BADBOOL-style public lists). Source deadlines/citations for GB, CA,
-BR, IN, BD, JP, KR, AU, NZ jurisdictions; keep unverified deadlines
-null. Contribute import tooling + review process for community records.
-Exit: every shipped record has source_url + verified date.
+M2a done (2026-12-26): `BrokerFact` provenance tiers
+(verified/sourced/inferred/unknown) in schema + importer + detail page;
+jurisdiction deadlines sourced for GB/CA/BR/AU/KR (+EU/US-CA), NZ kept
+null (20 working days), IN/BD/JP honestly null. Evidence:
+`docs/research/m2-sources.md`, design:
+`docs/superpowers/specs/2026-12-26-m2-registry-design.md`.
+Optery directory resolved **CC BY-NC-SA — do not import** (names may
+seed an independent-verification queue only).
+
+- **M2b — CPPA pipeline:** official California CSV → validated import
+  (registration facts basis=`sourced`; procedures remain `unknown`
+  until tested in M3+). Confirm BR/KR deadlines vs official texts.
+- **M2c — US state + global sourcing:** VT/TX/OR formats; per-jurisdiction
+  primary-source broker records (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR);
+  NZ working-day deadline modeling decision.
+- **M2d — community review:** contribution flow for records/facts with
+  tier review (no fact ships above its evidence).
+
+Exit: every shipped record has provenance facts with basis tiers and
+checked dates; no unsourced deadlines anywhere.
 
 ## M3 — Email removal loop
 

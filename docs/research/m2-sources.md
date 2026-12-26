@@ -1,0 +1,60 @@
+# M2 source research — jurisdictions, registries, licensing
+
+Compiled 2026-12-26 following the `research-existing-projects` skill.
+Basis labels: **verified** = official text/guidance read this session;
+**sourced** = reputable secondary consistently citing the official text;
+**unknown** = not established in this pass. Nothing below upgrades a
+secondary claim to verified.
+
+## Jurisdiction deadlines adopted (seed: `data/jurisdictions.json`)
+
+| Code | Deadline adopted | Basis | Source |
+|---|---|---|---|
+| EU | 30 days (+60 ext.) | sourced | GDPR/CCPA comparison literature (M1 research) |
+| GB | 30 days (+60 ext.) | verified | ICO subject-access guide (official): respond without undue delay, within one month; +2 months complex. https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/subject-access-requests/a-guide-to-subject-access/ |
+| US-CA | 45 days (+45 ext.) | verified | California AG CCPA page (official) |
+| CA | 30 days (+30 ext.) | verified | OPC PIPEDA Principle 4.9 page (official): no later than 30 days; max 30 more with notice. Access deadline only — not a deletion right. |
+| BR | 15 days | sourced | LGPD Lei 13.709/2018 Art. 19 via consistent official-text translations (lgpd-brazil.info; DataGuidance). Confirm planalto.gov.br in M2b. |
+| AU | 30 days | verified (guidance) | OAIC APP 12 guidelines (official): agencies 30 days statutory; organisations reasonable period, generally ≤30 calendar days. |
+| KR | 10 days | sourced | Secondary legal commentary citing PIPA Art. 35(3) + Enforcement Decree Art. 41(4) (access). Confirm KLRI official English text in M2b. |
+| NZ | null (20 *working* days) | verified | Privacy Act 2020 via legislation.govt.nz + privacy.org.nz (official): respond ASAP, ≤20 working days, extensions by notice. Not converted to calendar days. |
+| IN | null | sourced | DPDP Act 2023 + Rules notified Nov 2025 (PIB); phased — per-rule sourcing pending. |
+| BD | null | sourced | Atlantic Council brief: comprehensive law still draft-stage. |
+| JP | null | unknown | APPI deadline not sourced this pass (PPC official text pending). |
+
+## Broker-registry availability by jurisdiction
+
+- **US-CA**: official CPPA registry with downloadable CSVs (current +
+  2024/2025 archives) at https://cppa.ca.gov/data_broker_registry/
+  (page verified 2026-12-26; brokers filing for 2025 activity).
+  Registration responses include contact + collection/sale categories.
+  → M2b import pipeline source #1 (basis: sourced).
+- **US-VT/TX/OR**: registration regimes exist (VT since 2019; TX/OR
+  2023 laws) per EFF + law-firm analyses (sourced). Downloadable-list
+  availability varies (CA-style CSV vs online lookup) — verify per state
+  in M2b before promising ingestion.
+- **UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR**: no broker-specific official registry
+  identified in this pass. Brokers there are sourced individually from
+  primary pages (basis per claim). (ICO's fee register is a general
+  controller register, not a broker registry — verify scope in M2b.)
+
+## Licensing resolution: Optery directory
+
+`github.com/optery/optery-data-brokers-directory` LICENSE.md (read
+2026-12-26): **CC BY-NC-SA 4.0** (Optery, Inc.). NonCommercial bars
+commercial-purpose reuse and ShareAlike would force CC terms onto
+derivatives — both incompatible with Unveil's AGPL-3.0 registry.
+**Decision: do not import Optery data.** Broker names may form an
+independent-verification queue only; facts must come from primary or
+official sources with their own provenance recorded.
+
+## Open questions carried into M2b
+
+1. NZ working-day modeling: `deadline_unit` vs per-jurisdiction holiday
+   calendars. Affects `compute_deadline` (calendar `timedelta` today).
+2. CPPA CSV exact columns/encodings and update cadence (annual filing
+   each January; page last updated 10/30/2026).
+3. KR/BR confirmation against official texts (KLRI EN; planalto.gov.br).
+4. JP APPI response periods by request type (PPC guidance).
+5. IN DPDP Rules 2025 commencement specifics per right (MeitY).
+6. BD enacted-law status re-check (draft as of sources found).

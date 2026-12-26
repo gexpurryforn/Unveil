@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from django.core.validators import ValidationError, validate_email
 from django.db import transaction
 
-from .models import Broker, Jurisdiction
+from .models import Broker, BrokerFact, Jurisdiction
 
 
 class RegistryError(Exception):
@@ -81,6 +81,33 @@ def _validate_jurisdiction(record):
     _check_url(record.get("citation_url"), "citation_url", "jurisdiction")
 
 
+_FACT_BASES = {"verified", "sourced", "inferred", "unknown"}
+_FACT_FIELD_RE = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def _validate_fact(fact, slug):
+    if not isinstance(fact, dict):
+        raise RegistryError(f"broker {slug} fact must be a JSON object")
+    field_name = fact.get("field_name") or fact.get("field")
+    if not field_name or not _FACT_FIELD_RE.fullmatch(str(field_name)):
+        raise RegistryError(f"broker {slug} fact has invalid field: {field_name!r}")
+    if fact.get("basis") not in _FACT_BASES:
+        raise RegistryError(
+            f"broker {slug} fact has invalid basis: {fact.get('basis')!r}"
+        )
+    _require(fact, "summary", f"broker {slug} fact")
+    _check_url(fact.get("source_url"), "source_url", f"broker {slug} fact")
+    if fact.get("checked_at"):
+        import datetime
+
+        try:
+            datetime.date.fromisoformat(str(fact["checked_at"]))
+        except ValueError as exc:
+            raise RegistryError(
+                f"broker {slug} fact has invalid checked_at: {fact['checked_at']!r}"
+            ) from exc
+
+
 def _validate_broker(record):
     if not isinstance(record, dict):
         raise RegistryError("broker record must be a JSON object")
@@ -110,6 +137,12 @@ def _validate_broker(record):
         record["requires_identity_document"], bool
     ):
         raise RegistryError("broker record has invalid requires_identity_document")
+    if "facts" in record:
+        facts = record["facts"]
+        if not isinstance(facts, list):
+            raise RegistryError(f"broker {slug} facts must be a list")
+        for fact in facts:
+            _validate_fact(fact, slug)
 
 
 JURISDICTION_FIELDS = [
@@ -196,9 +229,26 @@ def import_brokers(path):
                 defaults["status"] = defaults["status"] or "active"
             if "last_verified_at" in defaults:
                 defaults["last_verified_at"] = defaults["last_verified_at"] or None
-            _, was_created = Broker.objects.update_or_create(
+            broker_obj, was_created = Broker.objects.update_or_create(
                 slug=record["slug"], defaults=defaults
             )
+            if "facts" in record:
+                # Facts present ⇒ replace wholesale (idempotent re-import);
+                # facts absent ⇒ existing facts preserved (partial update).
+                broker_obj.facts.all().delete()
+                BrokerFact.objects.bulk_create(
+                    BrokerFact(
+                        broker=broker_obj,
+                        field_name=fact.get("field_name") or fact.get("field"),
+                        basis=fact["basis"],
+                        summary=fact["summary"],
+                        source_url=fact.get("source_url", ""),
+                        source_license=fact.get("source_license", ""),
+                        checked_at=fact.get("checked_at") or None,
+                        notes=fact.get("notes", ""),
+                    )
+                    for fact in record["facts"]
+                )
             if was_created:
                 created += 1
             else:

@@ -4,6 +4,24 @@ All notable changes are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow
 [Semver](https://semver.org/) (pre-releases: `0.1.0aN`).
 
+## [Unreleased]
+
+### Added
+
+- M2a registry provenance: `BrokerFact` per-claim records with
+  verified/sourced/inferred/unknown basis tiers (schema, importer,
+  detail-page rendering).
+- Jurisdiction deadlines sourced for GB, CA, BR, AU, KR (official or
+  clearly-labelled secondary sources; see `docs/research/m2-sources.md`).
+  NZ stays unset deliberately (20 working days ≠ calendar days).
+
+### Security
+
+- Fresh-review hardening included in 0.1.0a1 (below): fail-closed prod
+  config, stronger secret screening, anonymous-only signup with
+  normalized usernames, self-service account deletion, audit value
+  scrubbing, broker URL render guard, SMTP-configurable password reset.
+
 ## [0.1.0a1] — 2026-12-26
 
 Public pre-release of the M1 foundation. **Not production ready** —

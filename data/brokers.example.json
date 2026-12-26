@@ -13,7 +13,25 @@
     "source_url": "https://example.invalid/source",
     "source_license": "example-only",
     "last_verified_at": null,
-    "status": "active"
+    "status": "active",
+    "facts": [
+      {
+        "field_name": "opt_out_url",
+        "basis": "sourced",
+        "summary": "Fictional example URL listed in the example source file.",
+        "source_url": "https://example.invalid/source",
+        "source_license": "example-only",
+        "checked_at": "2026-12-26"
+      },
+      {
+        "field_name": "removal_channels",
+        "basis": "inferred",
+        "summary": "Example channels inferred for fixture purposes only — not a real broker claim.",
+        "source_url": "https://example.invalid/source",
+        "source_license": "example-only",
+        "checked_at": "2026-12-26"
+      }
+    ]
   },
   {
     "slug": "example-marketing-data",

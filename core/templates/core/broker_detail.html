@@ -18,6 +18,22 @@
   {% if broker.verification_notes %}<p>{{ broker.verification_notes }}</p>{% endif %}
 </div>
 
+{% if broker.facts.all %}
+<div class="card">
+  <h2>Record provenance</h2>
+  <ul>
+    {% for fact in broker.facts.all %}
+    <li><strong>{{ fact.field_name }}</strong> — {{ fact.basis }}: {{ fact.summary }}
+    {% if fact.safe_source_url %}· <a href="{{ fact.safe_source_url }}">{{ fact.safe_source_url }}</a>{% endif %}
+    {% if fact.checked_at %}· checked {{ fact.checked_at }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p class="muted">Basis: verified = checked against a primary source;
+     sourced = taken from the cited source; inferred = reasoned, not stated;
+     unknown = not established.</p>
+</div>
+{% endif %}
+
 <p class="muted">Registry record source:
 {% if source_url_safe %}<a href="{{ source_url_safe }}">{{ source_url_safe }}</a>{% endif %}
 {% if broker.source_license %}({{ broker.source_license }}){% endif %}

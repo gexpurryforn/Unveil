@@ -1,6 +1,6 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-26 (M1 implemented; final-review fix pass applied).
+Last updated: 2026-12-26 (pre-release 0.1.0a1 prepared; M2a done).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -30,70 +30,79 @@ becoming another data broker.
   inline CSS, no CDN (see `docs/architecture.md` for trade-offs vs
   FastAPI+SPA, Next.js, Go binary).
 - SQLite default / PostgreSQL via `DATABASE_URL`; AES-256-GCM field
-  encryption with versioned keys; stdlib SMTP/IMAP; tick-loop jobs
-  before any queue; Playwright deferred to M5.
+  encryption bound to the owning user via AAD (key rotation NOT yet
+  implemented — `v1:` prefix reserves it); stdlib SMTP/IMAP; tick-loop
+  jobs before any queue; Playwright deferred to M5.
 - License: AGPL-3.0 (`LICENSE`). Publik HQ = distribution only,
   sign-in module deferred pending security review.
 
 ## Research findings (summary)
 
-Full brief: `docs/research/prior-art-brief.md`. Adopt: optout's
-verified-deadline tracking + broker-claimed≠verified, invisibilia's
-encrypted profiles + law-by-residence, Kanary's disclose-only-what-they-
-hold, eraser's broker record shape + manual-task honesty. Avoid:
-plaintext profiles, DIY-scope explosion (OpenOptOut scale), unverified
-counts/claims. India DPDP Rules notified Nov 2025; Bangladesh law still
-draft-stage in sources — both modeled as unverified deadlines.
+Full brief: `docs/research/prior-art-brief.md`; M2 sources:
+`docs/research/m2-sources.md`. Adopt: optout's verified-deadline
+tracking + broker-claimed≠verified, invisibilia's encrypted profiles +
+law-by-residence, Kanary's disclose-only-what-they-hold, eraser's
+broker record shape + manual-task honesty. Avoid: plaintext profiles,
+DIY-scope explosion (OpenOptOut scale), unverified counts/claims.
+Optery directory is CC BY-NC-SA — do-not-import (AGPL conflict).
 
 ## Security requirements
 
-See `docs/security/threat-model.md`. Headlines: synthetic data only,
-never log sensitive payloads, encryption at rest with separate key,
-per-user isolation, explicit approval before sends,
-identity-document brokers excluded by default. Not production-ready;
-no audit performed.
+See `docs/security/threat-model.md` (includes the accurate pre-release
+limitations list). Headlines: synthetic data only, never log sensitive
+payloads, encryption at rest with separate key, per-user isolation,
+explicit approval before sends, identity-document brokers excluded by
+default. Not production-ready; no independent audit performed.
 
 ## Completed features
 
-- M1 foundation (branch `m1-foundation`): Django scaffold + `/healthz/`;
-  AES-256-GCM vault (`core/crypto.py`); Broker/Jurisdiction registry
-  with idempotent JSON import (11 jurisdictions — deadlines only where
-  sourced: GDPR 30d, CCPA 45d; 3 fictional example brokers);
+- M1 foundation: Django scaffold + `/healthz/`; AES-256-GCM vault;
+  Broker/Jurisdiction registry with idempotent JSON import;
   encrypted identity profiles + exposures + redacted audit trail;
   removal-request lifecycle (VERIFIED_REMOVED requires re-check;
-  deadlines are jurisdiction data); login-gated dashboard (owner-scoped
-  counts), broker directory/detail, signup/login; Docker self-host
-  scaffold; AGPL-3.0 governance docs. 32 tests passing offline on
-  SQLite; seed import verified idempotent (see git log).
+  deadlines are jurisdiction data); login-gated dashboard, broker
+  directory/detail, signup/login; Docker self-host scaffold; AGPL docs.
+- Fresh-review hardening + public pre-release `0.1.0a1` (2026-12-26):
+  adversarial probe pass over auth/crypto/audit/config/isolation;
+  fail-closed prod secrets, anonymous-only signup, normalized
+  usernames, self-service account deletion, SMTP-configurable reset,
+  audit value scrubbing, URL render guard; CHANGELOG/RELEASE/CI.
+  pip-audit: no known vulnerabilities. Secrets scan: clean.
+- M2a (2026-12-26): `BrokerFact` provenance tiers (verified/sourced/
+  inferred/unknown) in schema+importer+UI; jurisdiction deadlines
+  sourced for GB/CA/BR/AU/KR (NZ working-days deliberately unset);
+  Optery directory resolved CC BY-NC-SA → do-not-import. 83 tests.
 
 ## Outstanding tasks
 
-Roadmap (`docs/roadmap.md`): M2 registry/legal sourcing → M3 email
-removal loop → M4 discovery/verification → M5 assisted web forms →
-M6 monitoring → M7 hardening/release (incl. Publik listing prep).
+Roadmap (`docs/roadmap.md`): M2b CPPA pipeline → M2c US-state/global
+sourcing → M2d community review → M3 email loop → M4 discovery →
+M5 web forms → M6 monitoring → M7 hardening/release.
 
 ## Known issues
 
-- No Docker on this dev machine: Compose/Dockerfile authored but not
-  yet validated with a real `docker compose up` — validate in CI or on
-  a Docker host before advertising one-command install.
-- Optery directory license unverified — do not import yet.
-- Jurisdiction deadlines for GB/CA/BR/JP/KR/AU/NZ unsourced (null)
-  pending M2 legal research; IN/BD modeled from 2026-12-26 sources.
-- Dockerfile uses Django dev server (dev-grade scaffold); gunicorn +
-  TLS hardening tracked for M7.
+- Docker path unvalidated on this machine (CI docker job added in
+  pre-release; first green CI run still to be observed after push).
+- NZ deadline is 20 *working* days — working-day modeling is an
+  open M2b schema decision; stored null meanwhile.
+- KR/BR deadlines are secondary-sourced pending official-text
+  confirmation (KLRI/planalto) in M2b. JP/IN/BD deadlines unset.
+- Pre-release limitations are enumerated in
+  `docs/security/threat-model.md` (no throttling/MFA, SMTP-dependent
+  reset mail, dev-grade Docker server, etc.). Not production ready.
 
 ## Current milestone
 
-M1 — Foundation complete, pending final whole-branch review.
+M2 — Global broker registry (M2a foundation done; M2b CPPA import
+pipeline next). Pre-release `0.1.0a1` prepared locally on branch
+`pre-release-m2`; publishing/tagging awaits owner decision.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
 ## Recommended next actions
 
-1. Address final-review findings if any (ledger:
-   `.superpowers/sdd/2026-12-26-unveil-m1-foundation/progress.md`).
-2. Owner decision: merge `m1-foundation`, publish repo publicly,
-   cut first release (Publik HQ prep — no sign-in module without its
-   own security review).
-3. Start M2 provenance-first registry sourcing.
+1. Owner decision: publish repo/tag `v0.1.0a1` (checklist in
+   `docs/RELEASE.md`; Publik sign-in module only after its own review).
+2. M2b: build CPPA CSV import (facts basis=`sourced`), confirm
+   KR/BR official texts, decide NZ working-day modeling.
+3. M2c: VT/TX/OR + per-jurisdiction primary-source broker records.

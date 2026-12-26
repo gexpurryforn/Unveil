@@ -37,6 +37,9 @@ Future: tick worker (send/reply/recheck), Playwright form runner
   channels, verification notes, `requires_identity_document` flag,
   parent_company, provenance (`source_url`, `source_license`),
   `last_verified_at`, status.
+- `BrokerFact` (M2): per-claim provenance — field, basis
+  (verified/sourced/inferred/unknown), summary, source, checked date.
+  Registration facts never imply a tested removal procedure.
 - `Jurisdiction`: code, name, law_name, `deadline_days` (nullable until
   sourced), `extension_days`, citation URL, notes, verified date.
 - `IdentityProfile`: owner FK, label, encrypted payload (names/aliases,
