@@ -13,6 +13,12 @@ approval — never publish from automation without it.
 - [ ] `python manage.py import_seed` twice → second run updates, creates 0.
 - [ ] Secrets scan: `git ls-files | Select-String env` shows no `.env`;
       grep tracked files for private-key headers / real credential patterns.
+- [ ] No local datasets tracked: `git ls-files data` lists seeds only.
+      CPPA terms resolved 2026-12-26 (ca.gov Ownership: state site
+      information is public domain unless otherwise indicated) — a
+      transformed snapshot *may* be committed with provenance, but the
+      alpha ships the import pipeline only (no stale snapshot, no raw
+      CSV with street addresses).
 - [ ] Dependency audit (`pip-audit`) reviewed; advisories dispositioned.
 - [ ] `PROJECT.md` current (milestone, completed, known issues).
 - [ ] Threat-model limitations still accurate for this tag.

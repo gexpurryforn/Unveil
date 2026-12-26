@@ -8,6 +8,16 @@ All notable changes are documented here. Format follows
 
 ### Added
 
+- (nothing yet — M2c in progress)
+
+## [0.1.0a1] — 2026-12-26
+
+Public pre-release of the M1 foundation plus M2a/M2b registry work.
+**Not production ready** — see "Known limitations" in
+`docs/security/threat-model.md`.
+
+### Added
+
 - M2a registry provenance: `BrokerFact` per-claim records with
   verified/sourced/inferred/unknown basis tiers (schema, importer,
   detail-page rendering).
@@ -27,12 +37,7 @@ All notable changes are documented here. Format follows
   normalized usernames, self-service account deletion, audit value
   scrubbing, broker URL render guard, SMTP-configurable password reset.
 
-## [0.1.0a1] — 2026-12-26
-
-Public pre-release of the M1 foundation. **Not production ready** —
-see "Known limitations" in `docs/security/threat-model.md`.
-
-### Added
+### Added (M1 foundation)
 
 - Encrypted identity vault (AES-256-GCM, owner-bound ciphertext),
   broker registry with provenance, jurisdiction seed data
