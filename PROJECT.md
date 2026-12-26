@@ -1,6 +1,6 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-26 (pre-release 0.1.0a1 prepared; M2b done).
+Last updated: 2026-12-26 (0.1.0a1 published; M2c pipelines done).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -92,19 +92,17 @@ M5 web forms → M6 monitoring → M7 hardening/release.
 
 ## Known issues
 
-- Docker path unvalidated on this machine (CI docker job added in
-  pre-release; first green CI run still to be observed after push).
+- Docker build verified in GitHub Actions on the `v0.1.0a1` tag and
+  `main` (2026-12-26); still untested on this dev machine (no Docker).
 - NZ modeled as 20 working days (Mon–Fri); public holidays unmodeled
   — computed dates can differ around holidays (limitation in seed).
 - CPPA dataset lives only in the local gitignored dev DB. Terms
   resolved 2026-12-26 (ca.gov: state site information public domain
   unless otherwise indicated) — snapshot *may* be committed transformed
   with provenance, but alpha ships pipeline only (no stale snapshot).
-- GitHub alpha release pending owner-side `gh` install/auth: winget
-  MSI reached elevation stage 2026-12-26 (possible UAC prompt on the
-  desktop); after install, owner runs `gh auth login`, then the agent
-  creates the public repo, pushes, verifies real Actions incl. Docker,
-  merges to main, and tags v0.1.0a1. Nothing is claimed published yet.
+- `0.1.0a1` published 2026-12-26 at
+  https://github.com/gexpurryforn/Unveil/releases/tag/v0.1.0a1
+  (public pre-release; CI green on branch, main, and tag).
 - JP/IN/BD deadlines unset (honest unknowns; see m2-sources.md).
 - Pre-release limitations are enumerated in
   `docs/security/threat-model.md` (no throttling/MFA, SMTP-dependent
@@ -112,21 +110,18 @@ M5 web forms → M6 monitoring → M7 hardening/release.
 
 ## Current milestone
 
-M2 — Global broker registry (M2a+M2b done; M2c pipelines done,
-record population ongoing). Pre-release `0.1.0a1` prepared locally on
-branch `pre-release-m2`; GitHub publish pending `gh` install/auth
-(see Known issues) — branch is push-ready, not yet pushed/merged/tagged.
+M2 — Global broker registry (M2a+M2b+M2c pipelines done; record
+population ongoing). `0.1.0a1` published on `main` (tag verified in CI).
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
 ## Recommended next actions
 
-1. Complete `gh` install (approve any UAC prompt) + `gh auth login`;
-   then agent creates the public repo, pushes, verifies real Actions
-   incl. Docker, merges to main, tags `v0.1.0a1`
-   (checklist in `docs/RELEASE.md`; Publik sign-in module deferred).
+1. Triage Dependabot PRs (pip + GitHub Actions) on the public repo.
 2. M2c population: per-jurisdiction primary-source broker records
    (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR) via operator exports/manual
    verification queue — facts only at their evidence tier.
 3. Decide whether a future release commits a transformed CPPA
    snapshot (terms resolved; currently pipeline-only by design).
+4. Publik HQ listing only after owner approval + sign-in-module
+   security review (deferred by decision).
