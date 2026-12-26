@@ -78,6 +78,11 @@ default. Not production-ready; no independent audit performed.
   `next_review_at` freshness + `review_status`; calendar/working-day
   deadline units (NZ 20 working, holidays unmodeled); BR/KR confirmed
   against primary texts. 96 tests.
+- M2c (2026-12-26): VT/TX/OR official-portal research (no confirmed
+  free bulk downloads; CAPTCHA/Appian/postback constraints) +
+  operator-export importer with alias-mapped headers, atomic/dry-run,
+  sourced facts only. No new real broker records committed; population
+  from primary pages continues under M2c/M2d. 102 tests.
 
 ## Outstanding tasks
 
@@ -91,8 +96,15 @@ M5 web forms → M6 monitoring → M7 hardening/release.
   pre-release; first green CI run still to be observed after push).
 - NZ modeled as 20 working days (Mon–Fri); public holidays unmodeled
   — computed dates can differ around holidays (limitation in seed).
-- CPPA dataset lives only in the local gitignored dev DB; committing
-  a snapshot awaits a ca.gov republication-terms check.
+- CPPA dataset lives only in the local gitignored dev DB. Terms
+  resolved 2026-12-26 (ca.gov: state site information public domain
+  unless otherwise indicated) — snapshot *may* be committed transformed
+  with provenance, but alpha ships pipeline only (no stale snapshot).
+- GitHub alpha release pending owner-side `gh` install/auth: winget
+  MSI reached elevation stage 2026-12-26 (possible UAC prompt on the
+  desktop); after install, owner runs `gh auth login`, then the agent
+  creates the public repo, pushes, verifies real Actions incl. Docker,
+  merges to main, and tags v0.1.0a1. Nothing is claimed published yet.
 - JP/IN/BD deadlines unset (honest unknowns; see m2-sources.md).
 - Pre-release limitations are enumerated in
   `docs/security/threat-model.md` (no throttling/MFA, SMTP-dependent
@@ -100,17 +112,21 @@ M5 web forms → M6 monitoring → M7 hardening/release.
 
 ## Current milestone
 
-M2 — Global broker registry (M2a+M2b done; M2c sourcing next).
-Pre-release `0.1.0a1` prepared locally on branch `pre-release-m2`;
-publishing/tagging awaits owner decision.
+M2 — Global broker registry (M2a+M2b done; M2c pipelines done,
+record population ongoing). Pre-release `0.1.0a1` prepared locally on
+branch `pre-release-m2`; GitHub publish pending `gh` install/auth
+(see Known issues) — branch is push-ready, not yet pushed/merged/tagged.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
 ## Recommended next actions
 
-1. Owner decision: publish repo/tag `v0.1.0a1` (checklist in
-   `docs/RELEASE.md`; Publik sign-in module only after its own review).
-2. Decide CPPA snapshot republication (ca.gov terms check) — dataset
-   currently local-only by design.
-3. M2c: VT/TX/OR ingestion formats + per-jurisdiction primary-source
-   broker records (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR).
+1. Complete `gh` install (approve any UAC prompt) + `gh auth login`;
+   then agent creates the public repo, pushes, verifies real Actions
+   incl. Docker, merges to main, tags `v0.1.0a1`
+   (checklist in `docs/RELEASE.md`; Publik sign-in module deferred).
+2. M2c population: per-jurisdiction primary-source broker records
+   (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR) via operator exports/manual
+   verification queue — facts only at their evidence tier.
+3. Decide whether a future release commits a transformed CPPA
+   snapshot (terms resolved; currently pipeline-only by design).

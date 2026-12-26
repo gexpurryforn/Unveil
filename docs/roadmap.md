@@ -29,9 +29,15 @@ seed an independent-verification queue only).
   against primary texts (planalto; law.go.kr/KLRI). NZ modeled as
   20 working days via `deadline_unit` (holidays unmodeled — see design
   doc). Dataset snapshot is local-only pending republication-terms check.
-- **M2c — US state + global sourcing:** VT/TX/OR formats; per-jurisdiction
-  primary-source broker records (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR);
-  NZ working-day deadline modeling decision.
+- **M2c — US state + global sourcing (pipeline done 2026-12-26):**
+  VT/TX/OR researched against official portals — no confirmed free
+  bulk download (VT CAPTCHA/paid bulk; TX Appian JS portal; OR
+  postback license search), so `import_state_registry` ingests
+  operator exports with per-claim `sourced` facts (OR opt-out
+  narratives as facts, never channels). NZ working-day modeling
+  shipped in M2b. Remaining: per-jurisdiction primary-source record
+  population (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR) as ongoing sourcing —
+  no records are invented to fill the map.
 - **M2d — community review:** contribution flow for records/facts with
   tier review (no fact ships above its evidence).
 

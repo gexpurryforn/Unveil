@@ -8,7 +8,10 @@ All notable changes are documented here. Format follows
 
 ### Added
 
-- (nothing yet — M2c in progress)
+- M2c state-registry operator-export importer (`import_state_registry`
+  for VT/TX/OR: atomic, dry-run, per-claim `sourced` facts; Oregon
+  opt-out narratives stored as facts, never inferred channels).
+  VT/TX/OR portal research in `docs/research/m2-sources.md`.
 
 ## [0.1.0a1] — 2026-12-26
 

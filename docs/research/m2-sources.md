@@ -77,3 +77,42 @@ official sources with their own provenance recorded.
   updated 625 (idempotent). Dataset kept in the local gitignored DB
   only — republication terms for committing a snapshot still open
   (ca.gov conditions of use to check before any data release).
+
+## M2c state registries — VT / TX / OR (researched 2026-12-26)
+
+Primary inspection outcome: **no confirmed free bulk download** for
+any of the three from server-side inspection this session. Pipelines
+are therefore operator-export based (official portal export → CSV →
+`import_state_registry`), never scraping of CAPTCHA/login systems.
+
+- **Vermont** — Secretary of State, Business Services Division.
+  Official landing: https://sos.vermont.gov/corporations/other-services/data-brokers/
+  Search: https://bizfilings.vermont.gov/databrokersearch/Search
+  (fields observed in search snippets: Data Broker Name, Record
+  Number, Physical Address, Filing Status). Third-party trackers
+  (Dec 2026) report the search is CAPTCHA-gated and bulk data is a
+  paid/login sale — *sourced, tracker-reported*, not re-verified by
+  bot-defeating interaction (deliberately not attempted).
+- **Texas** — Secretary of State, Business & Commerce Code ch. 510.
+  Official portal: https://texas-sos.appianportalsgov.com/data-broker-registry
+  (Appian JS application; server response is a 2.5 KB shell — export
+  affordance is client-side; secondary reporting describes an export
+  button). Operator exports through the portal UI.
+- **Oregon** — Division of Financial Regulation (DCBS), HB 2052.
+  Official page: https://dfr.oregon.gov/business/licensing/data-broker-registry/pages/index.aspx
+  (fetched directly: $600/yr registration, expires Dec 31; brokers file
+  a <600-char opt-out-methods narrative that the division publishes).
+  License verification: ordcbs.mylicense.com (postback search;
+  licensee-download existence is secondary-reported). The published
+  narrative is imported as an `opt_out_narrative` fact, never as a
+  tested channel.
+
+Licensing for all three: state public-registry records; per-state
+republication terms to recheck before committing any snapshot (same
+rule as CPPA). Alpha ships pipelines + procedures, not datasets.
+
+Per-jurisdiction record population (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR):
+no official broker registries exist there (M2a finding); records must
+come from individual primary pages with per-claim facts. No new real
+records were added in M2c — that population work is tracked as
+continuing M2c/M2d community sourcing with the importer above.
