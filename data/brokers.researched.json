@@ -1,0 +1,130 @@
+[
+  {
+    "slug": "spokeo",
+    "name": "Spokeo",
+    "category": "people_search",
+    "regions": ["US"],
+    "privacy_email": "privacy@spokeo.com",
+    "opt_out_url": "https://www.spokeo.com/optout",
+    "submission_channels": [
+      {"channel": "web_form", "value": "https://www.spokeo.com/optout", "basis": "verified"}
+    ],
+    "verification_notes": "Official opt-out page read 2026-12-26. Per-listing URL opt-out with email confirmation. Procedure documented, NOT yet tested by Unveil (no live submission made).",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://www.spokeo.com/optout",
+    "source_license": "Official opt-out page (factual reference)",
+    "last_verified_at": "2026-12-26",
+    "next_review_at": "2027-06-26",
+    "status": "active",
+    "facts": [
+      {"field_name": "opt_out_url", "basis": "verified", "summary": "Official opt-out page requires the Spokeo profile URL and an email address for a confirmation link.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "submission_method", "basis": "verified", "summary": "Web form: submit each listing profile URL plus email, then click the confirmation link sent by email.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "response_period", "basis": "sourced", "summary": "Broker states opt-out should be processed in 24-48 hours (broker-reported, untested).", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "identity_verification", "basis": "sourced", "summary": "No identity document requested on the opt-out page as read; email confirmation required.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "contribution_data_sources", "basis": "sourced", "summary": "Broker states it aggregates publicly available information from third-party sources; opt-out does not remove data from original sources.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "recurrence", "basis": "sourced", "summary": "Broker warns listings may reappear from refreshed sources and each listing (unique URL) must be opted out individually.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated on the opt-out page.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"}
+    ]
+  },
+  {
+    "slug": "beenverified",
+    "name": "BeenVerified",
+    "category": "people_search",
+    "regions": ["US"],
+    "privacy_email": "",
+    "opt_out_url": "https://www.beenverified.com/faq/opt-out",
+    "submission_channels": [
+      {"channel": "web_form", "value": "https://www.beenverified.com/faq/opt-out", "basis": "sourced"}
+    ],
+    "verification_notes": "Procedure from official BeenVerified support pages (search-indexed text, direct fetch bot-blocked 2026-12-26). Documented, NOT tested by Unveil.",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://support.beenverified.com/hc/en-us/articles/222411908-How-do-I-remove-my-name-from-BeenVerified-s-people-search-results",
+    "source_license": "Official support pages (factual reference)",
+    "last_verified_at": "2026-12-26",
+    "next_review_at": "2027-06-26",
+    "status": "active",
+    "facts": [
+      {"field_name": "opt_out_url", "basis": "sourced", "summary": "Official FAQ/support describes searching the database, selecting the record, and verifying via an emailed link.", "source_url": "https://support.beenverified.com/hc/en-us/articles/222411908-How-do-I-remove-my-name-from-BeenVerified-s-people-search-results", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "submission_method", "basis": "sourced", "summary": "Web flow: find and select your record, submit email, click verification link in the email.", "source_url": "https://support.beenverified.com/hc/en-us/articles/222411908-How-do-I-remove-my-name-from-BeenVerified-s-people-search-results", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "identity_verification", "basis": "sourced", "summary": "Email verification required; exact identity fields beyond email not confirmed from primary text this session.", "source_url": "https://support.beenverified.com/hc/en-us/articles/222411908-How-do-I-remove-my-name-from-BeenVerified-s-people-search-results", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "response_period", "basis": "unknown", "summary": "No response period stated in the official support text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
+      {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated in the text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
+    ]
+  },
+  {
+    "slug": "whitepages",
+    "name": "Whitepages",
+    "category": "people_search",
+    "regions": ["US"],
+    "privacy_email": "support@whitepages.com",
+    "opt_out_url": "https://www.whitepages.com/suppression-requests",
+    "submission_channels": [
+      {"channel": "web_form", "value": "https://www.whitepages.com/suppression-requests", "basis": "sourced"}
+    ],
+    "verification_notes": "Procedure from official Whitepages support/privacy pages (search-indexed text; direct page fetches bot-walled 2026-12-26). Documented, NOT tested by Unveil.",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://support.whitepages.com/hc/en-us/articles/115010106908-Edit-or-Remove-a-personal-listing",
+    "source_license": "Official support pages (factual reference)",
+    "last_verified_at": "2026-12-26",
+    "next_review_at": "2027-06-26",
+    "status": "active",
+    "facts": [
+      {"field_name": "opt_out_url", "basis": "sourced", "summary": "Official support article links a self-service opt-out site for suppressing a personal listing.", "source_url": "https://support.whitepages.com/hc/en-us/articles/115010106908-Edit-or-Remove-a-personal-listing", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "submission_method", "basis": "sourced", "summary": "Per official support steps: open the opt-out site and paste the listing URL into the entry field.", "source_url": "https://support.whitepages.com/hc/en-us/articles/115010106908-Edit-or-Remove-a-personal-listing", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "privacy_email", "basis": "sourced", "summary": "Privacy policy text lists support@whitepages.com as an opt-out contact.", "source_url": "https://whitepages.com/privacy", "source_license": "Official privacy policy (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "response_period", "basis": "unknown", "summary": "No response period stated in the official text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
+      {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated in the text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
+    ]
+  },
+  {
+    "slug": "truthfinder",
+    "name": "TruthFinder (PeopleConnect)",
+    "category": "people_search",
+    "regions": ["US"],
+    "privacy_email": "",
+    "opt_out_url": "https://truthfinder.com/opt-out",
+    "submission_channels": [
+      {"channel": "web_form", "value": "https://truthfinder.com/opt-out", "basis": "sourced"}
+    ],
+    "verification_notes": "Procedure from official TruthFinder pages (search-indexed text; direct fetch failed 2026-12-26). Documented, NOT tested by Unveil. Exact identity fields unconfirmed beyond the official 'identity verification steps' wording.",
+    "requires_identity_document": false,
+    "parent_company": "PeopleConnect",
+    "source_url": "https://truthfinder.com/help/remove",
+    "source_license": "Official help pages (factual reference)",
+    "last_verified_at": "2026-12-26",
+    "next_review_at": "2027-06-26",
+    "status": "active",
+    "facts": [
+      {"field_name": "opt_out_url", "basis": "sourced", "summary": "Official opt-out/suppression center: search for the report and select the listing to remove.", "source_url": "https://truthfinder.com/opt-out", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "submission_method", "basis": "sourced", "summary": "Online flow with identity-verification steps and a confirmation email (per official help text). Official contact page lists online, phone, or mail as opt-out options.", "source_url": "https://truthfinder.com/help/remove", "source_license": "Official help pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "identity_verification", "basis": "sourced", "summary": "Official help requires completing identity verification steps; exact fields not confirmed from primary text this session (secondary guides claim name/DOB/contact fields — unverified).", "source_url": "https://truthfinder.com/help/remove", "source_license": "Official help pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "response_period", "basis": "unknown", "summary": "No response period stated in the official text reviewed (a 48-hour figure in secondary guides is unverified).", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
+      {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated in the text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
+    ]
+  },
+  {
+    "slug": "fastpeoplesearch",
+    "name": "FastPeopleSearch",
+    "category": "people_search",
+    "regions": ["US"],
+    "privacy_email": "",
+    "opt_out_url": "https://www.fastpeoplesearch.com/optout",
+    "submission_channels": [],
+    "verification_notes": "Opt-out path is bot-walled (Cloudflare) to automated fetch as of 2026-12-26; no procedure is asserted. Recorded only so the coverage gap is explicit.",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://www.fastpeoplesearch.com/optout",
+    "source_license": "Official opt-out path (existence only)",
+    "last_verified_at": "2026-12-26",
+    "next_review_at": "2027-06-26",
+    "status": "active",
+    "facts": [
+      {"field_name": "opt_out_url", "basis": "unknown", "summary": "An /optout path exists but is bot-walled to automated fetch; its procedure is unverified this session.", "source_url": "https://www.fastpeoplesearch.com/optout", "source_license": "Official opt-out path (existence only)", "checked_at": "2026-12-26"},
+      {"field_name": "submission_method", "basis": "unknown", "summary": "Not established — page inaccessible to automated fetch; no bypass attempted.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
+      {"field_name": "representative_requests", "basis": "unknown", "summary": "Not established.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
+    ]
+  }
+]

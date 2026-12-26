@@ -38,18 +38,35 @@ seed an independent-verification queue only).
   shipped in M2b. Remaining: per-jurisdiction primary-source record
   population (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR) as ongoing sourcing —
   no records are invented to fill the map.
+- **M3a — submission channel (done 2026-12-26):** `send_removal`
+  command (preview / approve-and-send over the email channel,
+  disclosure-minimized letters via `core.letters`, deadlines as
+  sourced data), `submission_channels` provenance on Broker, approval
+  stamps + single-live-effort constraint on RemovalRequest. No live
+  broker submissions (requires your own authorized identity).
 - **M2d — community review:** contribution flow for records/facts with
   tier review (no fact ships above its evidence).
 
 Exit: every shipped record has provenance facts with basis tiers and
 checked dates; no unsourced deadlines anywhere.
 
-## M3 — Email removal loop
+## M3 — Email removal loop (in progress)
 
-Compose jurisdiction-aware letters (statutory wording only where
-verified), explicit-approve sending via user SMTP, IMAP reply
-classification (deleted/no-data/needs-info/use-form/refused/bounced),
-deadline reminders and escalation drafts, repeat cadence.
+Done: jurisdiction-aware letters (statutory wording only where
+verified; null deadlines ⇒ plain request), explicit-approve sending via
+user SMTP (`send_removal`: preview / approve-and-send, locmem-tested),
+deadline reminders from sourced deadlines, sent ≠ deleted enforced by
+the state machine.
+
+In progress: broker research and documented opt-out procedures for the
+seeded brokers (Spokeo, BeenVerified, Whitepages, TruthFinder,
+FastPeopleSearch) — documented procedures only, nothing tested live
+(live testing requires your own authorized identity).
+
+Remaining: IMAP reply classification
+(deleted/no-data/needs-info/use-form/refused/bounced), repeat cadence
+and escalation drafts; synthetic-mailbox end-to-end test; sent ≠
+deleted enforced.
 Exit: synthetic-mailbox end-to-end test; sent ≠ deleted enforced.
 
 ## M4 — Exposure discovery & verification

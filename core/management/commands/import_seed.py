@@ -13,7 +13,13 @@ class Command(BaseCommand):
         b_created, b_updated = import_brokers(
             str(data_dir / "brokers.example.json")
         )
+        r_created, r_updated = import_brokers(
+            str(data_dir / "brokers.researched.json")
+        )
         self.stdout.write(
             f"jurisdictions: created={j_created} updated={j_updated}"
         )
         self.stdout.write(f"brokers: created={b_created} updated={b_updated}")
+        self.stdout.write(
+            f"researched brokers: created={r_created} updated={r_updated}"
+        )

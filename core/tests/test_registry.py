@@ -17,6 +17,16 @@ def write_json(payload):
     return fh.name
 
 
+def channels_payload(**overrides):
+    channels = [
+        {"channel": "email", "value": "privacy@example.invalid", "basis": "sourced"},
+        {"channel": "web_form", "value": "https://example.invalid/opt-out", "basis": "sourced"},
+    ]
+    if "submission_channels" in overrides:
+        channels = overrides["submission_channels"]
+    return channels
+
+
 def broker_payload(**overrides):
     payload = {
         "slug": "example-people-search",
@@ -25,7 +35,7 @@ def broker_payload(**overrides):
         "regions": ["US"],
         "privacy_email": "privacy@example.invalid",
         "opt_out_url": "https://example.invalid/opt-out",
-        "removal_channels": ["email"],
+        "submission_channels": channels_payload(),
         "requires_identity_document": False,
         "parent_company": "",
         "source_url": "https://example.invalid/source",
@@ -102,6 +112,7 @@ class SeedFileTests(TestCase):
         nz = Jurisdiction.objects.get(code="NZ")
         self.assertEqual(nz.deadline_days, 20)
         self.assertEqual(nz.deadline_unit, "working")
+        self.assertEqual(nz.holiday_calendar, "NZ")
         # India DPDP is modeled honestly: no fabricated deadline.
         self.assertIsNone(Jurisdiction.objects.get(code="IN").deadline_days)
 
@@ -276,6 +287,30 @@ class FreshnessAndUnitTests(TestCase):
         # A broker record with no channel evidence stays channel-less,
         # even though jurisdictions provide deletion rights.
         payload = broker_payload()
-        del payload["removal_channels"]
+        del payload["submission_channels"]
         import_brokers(write_json([payload]))
-        self.assertEqual(Broker.objects.get().removal_channels, [])
+        self.assertEqual(Broker.objects.get().submission_channels, [])
+
+
+class TestedBasisAndResearchedSeedTests(TestCase):
+    def test_tested_basis_accepted_by_importer(self):
+        payload = broker_payload(
+            facts=[fact_payload(basis="tested", field_name="tested_outcome")]
+        )
+        import_brokers(write_json([payload]))
+        self.assertEqual(BrokerFact.objects.get().basis, "tested")
+
+    def test_researched_seed_file_loads_five_brokers(self):
+        created, _ = import_brokers(str(DATA_DIR / "brokers.researched.json"))
+        self.assertEqual(created, 5)
+        spokeo = Broker.objects.get(slug="spokeo")
+        self.assertEqual(
+            [c["channel"] for c in spokeo.submission_channels], ["web_form"]
+        )
+        # Bot-walled broker: no channel may be asserted.
+        fps = Broker.objects.get(slug="fastpeoplesearch")
+        self.assertEqual(fps.submission_channels, [])
+        # Nothing in the researched seed claims a tested outcome.
+        self.assertFalse(
+            BrokerFact.objects.filter(field_name="tested_outcome").exists()
+        )

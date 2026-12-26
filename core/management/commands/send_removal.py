@@ -1,0 +1,141 @@
+"""Send due removal requests over the email channel.
+
+Nothing is sent without --confirm; use --preview to inspect what would
+be sent. Approval (DRAFT -> APPROVED) and sending are gated by the
+lifecycle state machine in core.lifecycle, so a request is never sent
+without an explicit approval step and "sent" never means "removed".
+"""
+
+from django.core.mail import EmailMessage
+from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
+
+from core.letters import build_deletion_email
+from core.lifecycle import transition
+from core.models import RemovalRequest
+
+
+class Command(BaseCommand):
+    help = (
+        "Send due removal requests over the email channel. "
+        "Nothing is sent without --confirm; use --preview to inspect."
+    )
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--approve-request",
+            type=int,
+            help="Approve (DRAFT -> APPROVED) and send this request id.",
+        )
+        parser.add_argument(
+            "--confirm",
+            action="store_true",
+            required=False,
+            help="Required to actually send any mail.",
+        )
+        parser.add_argument(
+            "--preview",
+            action="store_true",
+            help="List due requests without sending any mail.",
+        )
+
+    def handle(self, *args, **options):
+        if options["preview"]:
+            self.preview()
+            return
+        if not options["confirm"]:
+            raise CommandError("Use --preview or pass --confirm to send.")
+        if options["approve_request"] is not None:
+            self.approve_and_send(options["approve_request"])
+        else:
+            self.send_due()
+
+    def preview(self):
+        due = list(self.due_queryset())
+        if not due:
+            self.stdout.write("No due removal requests.")
+            return
+        self.stdout.write("Due removal requests (no mail sent):")
+        for req in due:
+            self.stdout.write(
+                f"  #{req.pk} {req.profile.label} -> {req.broker.name} "
+                f"({req.broker.slug}) state={req.state} "
+                f"next_action={req.next_action_at.isoformat()} "
+                f"jurisdiction={req.jurisdiction.code}"
+            )
+
+    def due_queryset(self):
+        now = timezone.now()
+        return RemovalRequest.objects.filter(
+            state__in=["APPROVED", "SENT", "ACKNOWLEDGED", "PROCESSING"],
+            next_action_at__lte=now,
+        ).select_related("profile", "broker", "jurisdiction")
+
+    def _email_recipient(self, broker):
+        for channel in broker.submission_channels or []:
+            if channel.get("channel") == "email" and channel.get("value"):
+                return channel["value"]
+        return broker.privacy_email or ""
+
+    def approve_and_send(self, request_id):
+        try:
+            req = RemovalRequest.objects.select_related(
+                "profile", "broker", "jurisdiction"
+            ).get(pk=request_id)
+        except RemovalRequest.DoesNotExist:
+            raise CommandError(f"No removal request with id {request_id}")
+        transition(req, "APPROVED", actor=None, now=timezone.now())
+        self.stdout.write(f"Approved request {request_id}")
+        self.send_one(req)
+
+    def send_due(self):
+        sent = 0
+        for req in self.due_queryset():
+            if self.send_one(req):
+                sent += 1
+        self.stdout.write(f"Sent {sent} removal request(s).")
+
+    def send_one(self, req):
+        channels = req.broker.submission_channels or []
+        if not any(channel.get("channel") == "email" for channel in channels):
+            self.stdout.write(
+                f"  #{req.pk} {req.broker.name}: no email channel, skipping"
+            )
+            return False
+        recipient = self._email_recipient(req.broker)
+        payload = req.profile.get_payload()
+        disclose = [
+            field
+            for field in (
+                "legal_name",
+                "emails",
+                "phones",
+                "addresses",
+                "date_of_birth",
+            )
+            if field in payload and payload[field]
+        ]
+        if not disclose:
+            self.stdout.write(
+                f"  #{req.pk} {req.broker.name}: "
+                f"no disclosable identity fields, skipping"
+            )
+            return False
+        subject, body = build_deletion_email(
+            profile_payload=payload,
+            broker_name=req.broker.name,
+            jurisdiction=req.jurisdiction,
+            disclose_fields=disclose,
+        )
+        email = EmailMessage(
+            subject=subject,
+            body=body,
+            from_email=None,
+            to=[recipient] if recipient else [],
+        )
+        email.send(fail_silently=False)
+        transition(req, "SENT", actor=None, now=timezone.now())
+        self.stdout.write(
+            f"  #{req.pk} {req.broker.name}: sent to {recipient or '<none>'}"
+        )
+        return True

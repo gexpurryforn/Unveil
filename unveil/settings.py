@@ -131,7 +131,10 @@ elif os.environ.get("UNVEIL_EMAIL_HOST") or IS_PROD:
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 EMAIL_HOST = os.environ.get("UNVEIL_EMAIL_HOST", "localhost")
-EMAIL_PORT = int(os.environ.get("UNVEIL_EMAIL_PORT", "25"))
+try:
+    EMAIL_PORT = int(os.environ.get("UNVEIL_EMAIL_PORT", "25"))
+except ValueError as exc:
+    raise RuntimeError("UNVEIL_EMAIL_PORT must be an integer") from exc
 EMAIL_HOST_USER = os.environ.get("UNVEIL_EMAIL_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("UNVEIL_EMAIL_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("UNVEIL_EMAIL_USE_TLS", "0") == "1"

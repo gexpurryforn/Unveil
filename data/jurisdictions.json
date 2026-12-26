@@ -55,18 +55,18 @@
     "law_name": "DPDP Act 2023 (+ Rules 2025)",
     "deadline_days": null,
     "extension_days": null,
-    "citation_url": "https://dpdpfoundation.org/learn/what-is-dpdp",
-    "notes": "Act 2023; Rules notified Nov 2025 (PIB). Phased applicability — rights/deadlines modeled only once the applicable rules are sourced (M2).",
+    "citation_url": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014",
+    "notes": "DPDP Rules 2025 notified 13-14 Nov 2025 (G.S.R. 846(E); commencement G.S.R. 843(E)). Phased: Data Principal rights and fiduciary obligations commence 13 May 2027 per PIB + consistent legal commentary (researched 2026-12-26) — i.e. not yet in force at research date. Per-right response periods still to be sourced from the Rules text; deadline stays null until then.",
     "verified_at": "2026-12-26"
   },
   {
     "code": "BD",
     "name": "Bangladesh",
-    "law_name": "Data Protection (draft legislation)",
+    "law_name": "Personal Data Protection Act 2026 (Act No. 63 of 2026)",
     "deadline_days": null,
     "extension_days": null,
-    "citation_url": "https://www.atlanticcouncil.org/in-depth-research-reports/issue-brief/bangladesh-draft-data-protection-act-2023-potential-and-pitfalls/",
-    "notes": "Comprehensive law still at draft stage in sources found 2026-12-26. No coverage advertised until enacted law is sourced.",
+    "citation_url": "https://bdlaws.minlaw.gov.bd/act-1692.html",
+    "notes": "Enacted: presidential assent 10 Apr 2026, deemed effective 6 Nov 2025 (replacing the 2025 Ordinance), per official laws-portal listing (Act No. 63 of 2026 PDF) + consistent legal commentary researched 2026-12-26; data protection authority not yet established in sources. Response periods not yet sourced from the Act text — deadline honestly null.",
     "verified_at": "2026-12-26"
   },
   {
@@ -75,9 +75,9 @@
     "law_name": "APPI",
     "deadline_days": null,
     "extension_days": null,
-    "citation_url": "",
-    "notes": "Deadline unset pending sourcing from PPC/official text (M2b). APPI procedures differ by request type; do not assume a fixed period.",
-    "verified_at": null
+    "citation_url": "https://www.ppc.go.jp/files/pdf/APPI_english.pdf",
+    "notes": "APPI requires response 'without delay' (e.g. disclosure, Art. 28/33 in the PPC official English rendering) — the statute sets NO fixed number of days, so deadline_days correctly stays null (not missing data). Reasonable fees and refusal grounds exist. Researched 2026-12-26.",
+    "verified_at": "2026-12-26"
   },
   {
     "code": "KR",
@@ -106,8 +106,9 @@
     "deadline_days": 20,
     "extension_days": null,
     "deadline_unit": "working",
+    "holiday_calendar": "NZ",
     "citation_url": "https://www.privacy.org.nz/your-rights/your-privacy-rights/",
-    "notes": "Respond as soon as reasonably practicable and no later than 20 WORKING days (Privacy Act 2020; extensions by notice). Modeled with deadline_unit=working (Mon-Fri; public holidays NOT modeled — computed date can differ from the legal deadline around holidays; check the official calendar). Sourced from privacy.org.nz + legislation.govt.nz 2026-12-26.",
+    "notes": "Respond as soon as reasonably practicable and no later than 20 WORKING days (Privacy Act 2020; extensions by notice). Modeled with deadline_unit=working and NZ national observed holidays 2026-2027 (Employment NZ official table, read 2026-12-26); regional anniversary days excluded and years outside the table fall back to Mon-Fri — computed dates can still differ around holidays.",
     "verified_at": "2026-12-26"
   }
 ]

@@ -6,7 +6,10 @@
     "regions": ["US"],
     "privacy_email": "privacy@example.invalid",
     "opt_out_url": "https://example.invalid/opt-out",
-    "removal_channels": ["email", "web_form"],
+    "submission_channels": [
+      {"channel": "email", "value": "privacy@example.invalid", "basis": "sourced"},
+      {"channel": "web_form", "value": "https://example.invalid/opt-out", "basis": "sourced"}
+    ],
     "verification_notes": "Fictional record for development and tests only.",
     "requires_identity_document": false,
     "parent_company": "",
@@ -40,7 +43,9 @@
     "regions": ["EU", "US"],
     "privacy_email": "privacy@example.invalid",
     "opt_out_url": "https://example.invalid/opt-out",
-    "removal_channels": ["email"],
+    "submission_channels": [
+      {"channel": "email", "value": "privacy@example.invalid", "basis": "sourced"}
+    ],
     "verification_notes": "Fictional record for development and tests only.",
     "requires_identity_document": false,
     "parent_company": "Example People Search (fictional)",
@@ -56,7 +61,9 @@
     "regions": ["GLOBAL"],
     "privacy_email": "",
     "opt_out_url": "https://example.invalid/face-opt-out",
-    "removal_channels": ["web_form"],
+    "submission_channels": [
+      {"channel": "web_form", "value": "https://example.invalid/face-opt-out", "basis": "sourced"}
+    ],
     "verification_notes": "Fictional record demonstrating the asks-too-much flag: excluded by default.",
     "requires_identity_document": true,
     "parent_company": "",
