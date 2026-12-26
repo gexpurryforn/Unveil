@@ -143,3 +143,62 @@ class AuditEvent(models.Model):
 
     def __str__(self):
         return self.action
+
+
+class RemovalRequest(models.Model):
+    """One removal/opt-out effort for one profile at one broker.
+
+    State values mirror ``core.lifecycle.STATES`` (guarded by tests);
+    transitions must go through ``core.lifecycle.transition``.
+    """
+
+    CHANNEL_CHOICES = [
+        ("email", "Email"),
+        ("web_form", "Web form"),
+        ("api", "API"),
+        ("manual", "Manual"),
+    ]
+
+    STATE_CHOICES = [
+        ("DRAFT", "Draft"),
+        ("APPROVED", "Approved"),
+        ("SENT", "Sent"),
+        ("ACKNOWLEDGED", "Acknowledged"),
+        ("PROCESSING", "Processing"),
+        ("NEEDS_USER", "Needs user"),
+        ("DENIED", "Denied"),
+        ("BROKER_CLAIMS_REMOVED", "Broker claims removed"),
+        ("VERIFIED_REMOVED", "Verified removed"),
+        ("REAPPEARED", "Reappeared"),
+        ("CLOSED_NO_MATCH", "Closed — no match"),
+        ("WITHDRAWN", "Withdrawn"),
+    ]
+
+    profile = models.ForeignKey(
+        IdentityProfile, on_delete=models.CASCADE, related_name="removal_requests"
+    )
+    broker = models.ForeignKey(
+        Broker, on_delete=models.CASCADE, related_name="removal_requests"
+    )
+    exposure = models.ForeignKey(
+        Exposure,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="removal_requests",
+    )
+    jurisdiction = models.ForeignKey(
+        Jurisdiction, on_delete=models.PROTECT, related_name="removal_requests"
+    )
+    channel = models.CharField(
+        max_length=16, choices=CHANNEL_CHOICES, default="email"
+    )
+    state = models.CharField(max_length=32, choices=STATE_CHOICES, default="DRAFT")
+    sent_at = models.DateTimeField(null=True, blank=True)
+    deadline_at = models.DateTimeField(null=True, blank=True)
+    next_action_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.broker.slug} [{self.state}]"
