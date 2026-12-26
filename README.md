@@ -1,0 +1,67 @@
+# Unveil
+
+Free, open-source, global-first personal data removal — discover where
+your information is exposed, submit broker opt-out/deletion requests,
+track them against legal deadlines, verify removals, and catch
+reappearances. Self-hostable; no subscriptions, no paywalled privacy.
+
+**Status: M1 foundation.** The data model, encrypted vault, registry,
+request lifecycle, and dashboard exist with a passing test suite.
+Real broker sending (email loop M3, discovery M4, web forms M5) is not
+implemented yet — see `docs/roadmap.md`. **Not production security
+ready; no security audit has been performed.** Do not enter real
+identity documents or operate a public instance from this milestone.
+
+## Quickstart (local, SQLite)
+
+Python 3.11+ required.
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py import_seed
+python manage.py runserver
+```
+
+Open http://localhost:8000 — create an account, browse the broker
+directory (seeded with three clearly fictional example brokers;
+the real registry is milestone M2). Tests: `python manage.py test`.
+
+Set `UNVEIL_MASTER_KEY` (base64-encoded 32 bytes) for anything beyond
+throwaway local dev; outside `UNVEIL_ENV=dev` the app refuses to run
+without `UNVEIL_SECRET_KEY` and `UNVEIL_MASTER_KEY`. See `.env.example`.
+
+## Self-hosting (Docker)
+
+```bash
+cp .env.example .env   # fill in both secrets
+docker compose up --build
+```
+
+Defaults bind to `127.0.0.1:8000` and SQLite in a named volume; an
+optional PostgreSQL profile is included. Put TLS in front (reverse
+proxy) before exposing beyond localhost — checklist in
+`docs/architecture.md` / `docs/security/threat-model.md`.
+
+## How it works (target design)
+
+Identity profile (encrypted) → exposure discovery → jurisdiction-aware
+request (deadline from cited law data) → broker reply classification →
+broker-claimed vs independently verified removal kept distinct →
+scheduled re-checks for reappearance. Nothing is sent without your
+explicit approval. Prior-art findings behind these choices:
+`docs/research/prior-art-brief.md`.
+
+## Project docs
+
+- `PROJECT.md` — persistent project context (read first)
+- `docs/architecture.md`, `docs/security/threat-model.md`, `docs/roadmap.md`
+- `CONTRIBUTING.md`, `SECURITY.md`
+
+## License
+
+AGPL-3.0-or-later (`LICENSE`). The Unveil name/branding are not
+licensed by the code license; forks should use their own name.
+Broker records must carry provenance and respect their source licenses.

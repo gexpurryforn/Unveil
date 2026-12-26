@@ -1,0 +1,30 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      UNVEIL_ENV: "prod"
+      UNVEIL_SECRET_KEY: "${UNVEIL_SECRET_KEY:?set UNVEIL_SECRET_KEY in .env}"
+      UNVEIL_MASTER_KEY: "${UNVEIL_MASTER_KEY:?set UNVEIL_MASTER_KEY in .env}"
+      UNVEIL_ALLOWED_HOSTS: "${UNVEIL_ALLOWED_HOSTS:-localhost}"
+      DATABASE_URL: "sqlite:////app/data/db.sqlite3"
+    volumes:
+      - unveil-data:/app/data
+
+  # Optional PostgreSQL for larger/hosted installs:
+  #   docker compose --profile postgres up
+  # then set DATABASE_URL=postgres://unveil:***@db:5432/unveil on app.
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: unveil
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+      POSTGRES_DB: unveil
+    volumes:
+      - unveil-db:/var/lib/postgresql/data
+
+volumes:
+  unveil-data:
+  unveil-db:
