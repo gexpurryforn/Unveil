@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+{% block title %}Dashboard — Unveil{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<p>{{ profiles_count }} identit{{ profiles_count|pluralize:"y,ies" }} ·
+   {{ exposures_count }} exposure{{ exposures_count|pluralize }} ·
+   {{ requests_total }} removal request{{ requests_total|pluralize }}</p>
+
+<div class="card">
+  <h2>Removal requests by state</h2>
+  <table>
+    <tr><th>State</th><th>Count</th></tr>
+    {% for state, count in state_counts.items %}
+    <tr><td>{{ state }}</td><td>{{ count }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">“Broker claims removed” is the broker’s word;
+     “Verified removed” requires an independent re-check.</p>
+</div>
+
+<p><a href="{% url 'broker-list' %}">Browse the broker directory</a></p>
+{% endblock %}

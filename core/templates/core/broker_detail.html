@@ -1,0 +1,25 @@
+{% extends "core/base.html" %}
+{% block title %}{{ broker.name }} — Unveil{% endblock %}
+{% block content %}
+<h1>{{ broker.name }}</h1>
+<p class="muted">{{ broker.get_category_display }}
+{% if broker.regions %}· Regions: {{ broker.regions|join:", " }}{% endif %}
+{% if broker.parent_company %}· Parent: {{ broker.parent_company }}{% endif %}</p>
+
+<div class="card">
+  <h2>Removal</h2>
+  {% if broker.opt_out_url %}<p>Opt-out page: <a href="{{ broker.opt_out_url }}">{{ broker.opt_out_url }}</a></p>{% endif %}
+  {% if broker.privacy_email %}<p>Privacy contact: {{ broker.privacy_email }}</p>{% endif %}
+  <p>Channels: {{ broker.removal_channels|join:", "|default:"not documented yet" }}</p>
+  {% if broker.requires_identity_document %}
+  <p><strong>Asks for identity documents</strong> — excluded from automated
+     requests by default; you decide case by case.</p>
+  {% endif %}
+  {% if broker.verification_notes %}<p>{{ broker.verification_notes }}</p>{% endif %}
+</div>
+
+<p class="muted">Registry record source:
+{% if broker.source_url %}<a href="{{ broker.source_url }}">{{ broker.source_url }}</a>{% endif %}
+{% if broker.source_license %}({{ broker.source_license }}){% endif %}
+{% if broker.last_verified_at %}· Last verified {{ broker.last_verified_at }}{% endif %}</p>
+{% endblock %}

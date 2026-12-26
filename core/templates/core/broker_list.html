@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+{% block title %}Brokers — Unveil{% endblock %}
+{% block content %}
+<h1>Broker directory</h1>
+<form method="get">
+  <input type="text" name="q" value="{{ query }}" placeholder="Search brokers…" aria-label="Search brokers">
+  <button type="submit">Search</button>
+</form>
+{% if brokers %}
+<ul>
+  {% for broker in brokers %}
+  <li>
+    <a href="{% url 'broker-detail' broker.slug %}">{{ broker.name }}</a>
+    <span class="muted">— {{ broker.get_category_display }}
+    {% if broker.requires_identity_document %}· asks for identity documents{% endif %}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>No brokers match. The registry grows from sourced public records — see docs/roadmap.md.</p>
+{% endif %}
+{% endblock %}
