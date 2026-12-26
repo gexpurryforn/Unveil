@@ -41,7 +41,8 @@ Future: tick worker (send/reply/recheck), Playwright form runner
   (verified/sourced/inferred/unknown), summary, source, checked date.
   Registration facts never imply a tested removal procedure.
 - `Jurisdiction`: code, name, law_name, `deadline_days` (nullable until
-  sourced), `extension_days`, citation URL, notes, verified date.
+  sourced) + `deadline_unit` (calendar/working), `extension_days`,
+  citation URL, notes, verified date, `next_review_at` freshness date.
 - `IdentityProfile`: owner FK, label, encrypted payload (names/aliases,
   emails, phones, addresses, DOB) bound to the owner via AAD.
   Plaintext never stored or logged. (No key-version field: the `v1:`

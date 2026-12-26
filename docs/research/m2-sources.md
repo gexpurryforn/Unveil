@@ -14,10 +14,10 @@ secondary claim to verified.
 | GB | 30 days (+60 ext.) | verified | ICO subject-access guide (official): respond without undue delay, within one month; +2 months complex. https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/subject-access-requests/a-guide-to-subject-access/ |
 | US-CA | 45 days (+45 ext.) | verified | California AG CCPA page (official) |
 | CA | 30 days (+30 ext.) | verified | OPC PIPEDA Principle 4.9 page (official): no later than 30 days; max 30 more with notice. Access deadline only — not a deletion right. |
-| BR | 15 days | sourced | LGPD Lei 13.709/2018 Art. 19 via consistent official-text translations (lgpd-brazil.info; DataGuidance). Confirm planalto.gov.br in M2b. |
+| BR | 15 days | verified | LGPD Lei 13.709/2018 Art. 19, II — official planalto.gov.br text read directly 2026-12-26 ("no prazo de até 15 (quinze) dias"). |
 | AU | 30 days | verified (guidance) | OAIC APP 12 guidelines (official): agencies 30 days statutory; organisations reasonable period, generally ≤30 calendar days. |
-| KR | 10 days | sourced | Secondary legal commentary citing PIPA Art. 35(3) + Enforcement Decree Art. 41(4) (access). Confirm KLRI official English text in M2b. |
-| NZ | null (20 *working* days) | verified | Privacy Act 2020 via legislation.govt.nz + privacy.org.nz (official): respond ASAP, ≤20 working days, extensions by notice. Not converted to calendar days. |
+| KR | 10 days | verified | PIPA Art. 35(3) official KLRI English rendering (law.go.kr): period prescribed by Presidential Decree; Enforcement Decree Art. 41(4) (KLRI): "means 10 days". Read 2026-12-26; unofficial translation caveat noted. |
+| NZ | 20 working days (`deadline_unit=working`) | verified | Privacy Act 2020 via legislation.govt.nz + privacy.org.nz (official): respond ASAP, ≤20 working days, extensions by notice. Mon–Fri counting; public holidays unmodeled (documented limitation). |
 | IN | null | sourced | DPDP Act 2023 + Rules notified Nov 2025 (PIB); phased — per-rule sourcing pending. |
 | BD | null | sourced | Atlantic Council brief: comprehensive law still draft-stage. |
 | JP | null | unknown | APPI deadline not sourced this pass (PPC official text pending). |
@@ -58,3 +58,22 @@ official sources with their own provenance recorded.
 4. JP APPI response periods by request type (PPC guidance).
 5. IN DPDP Rules 2025 commencement specifics per right (MeitY).
 6. BD enacted-law status re-check (draft as of sources found).
+
+## M2b confirmations (2026-12-26)
+
+- **BR verified**: planalto.gov.br official LGPD text read directly —
+  Art. 19, II: access statement "no prazo de até 15 (quinze) dias".
+  Seed citation switched from translation sites to planalto.
+- **KR verified**: law.go.kr KLRI English PIPA Art. 35(3) (period
+  prescribed by Presidential Decree) + KLRI Enforcement Decree
+  Art. 41(4) ("means 10 days"). English renderings are unofficial
+  translations; Korean text is authoritative.
+- **NZ modeled**: `deadline_unit=working`, 20 days; Mon–Fri counting,
+  public holidays explicitly unmodeled (limitation in seed notes).
+- **CPPA pipeline validated on the real file**: official `registry.csv`
+  downloaded and inspected (625 rows, ~79 cols). Dry-run predicted
+  625; import created 625 brokers / 2,858 facts; 493 with usable
+  CA-rights URLs; **0 removal channels inferred**; second import
+  updated 625 (idempotent). Dataset kept in the local gitignored DB
+  only — republication terms for committing a snapshot still open
+  (ca.gov conditions of use to check before any data release).

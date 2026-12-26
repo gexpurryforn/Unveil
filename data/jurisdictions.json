@@ -45,8 +45,8 @@
     "law_name": "LGPD — confirmation/access (Art. 19)",
     "deadline_days": 15,
     "extension_days": null,
-    "citation_url": "https://lgpd-brazil.info/chapter_03/article_19",
-    "notes": "LGPD (Lei 13.709/2018) Art. 19: confirmation/access provided immediately in simplified format or within 15 days as a clear and complete statement. Sourced 2026-12-26 from consistent official-text translations (lgpd-brazil.info, DataGuidance translation); confirm against planalto.gov.br official text in M2b.",
+    "citation_url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+    "notes": "LGPD (Lei 13.709/2018) Art. 19, II: clear and complete access statement within 15 days of request (immediate simplified format also allowed). Confirmed against the official planalto.gov.br text 2026-12-26.",
     "verified_at": "2026-12-26"
   },
   {
@@ -85,8 +85,8 @@
     "law_name": "PIPA — access/erasure requests (Art. 35)",
     "deadline_days": 10,
     "extension_days": null,
-    "citation_url": "https://elaw.klri.re.kr/eng_service/lawView.do?hseq=53044&lang=ENG",
-    "notes": "Access within 10 days of request (PIPA Art. 35(3); Enforcement Decree Art. 41(4)) per secondary legal commentary citing the statute, consistent across sources checked 2026-12-26. Confirm against KLRI official English text in M2b before relying on it in letters.",
+    "citation_url": "https://www.law.go.kr/LSW/eng/engLsInfoR.do?lsiSeq=270351",
+    "notes": "Access within the period prescribed by Presidential Decree (PIPA Art. 35(3), official KLRI English rendering on law.go.kr); Enforcement Decree Art. 41(4) fixes that period at 10 days (KLRI official English decree text). Confirmed 2026-12-26. English renderings are unofficial translations of the Korean authoritative text.",
     "verified_at": "2026-12-26"
   },
   {
@@ -103,10 +103,11 @@
     "code": "NZ",
     "name": "New Zealand",
     "law_name": "Privacy Act 2020 — access (IPP 6 / Part 4)",
-    "deadline_days": null,
+    "deadline_days": 20,
     "extension_days": null,
+    "deadline_unit": "working",
     "citation_url": "https://www.privacy.org.nz/your-rights/your-privacy-rights/",
-    "notes": "Respond as soon as reasonably practicable and no later than 20 WORKING days (Privacy Act 2020; extensions by notice). Intentionally NOT converted to calendar days: deadline_days stays null until working-day support is designed (M2b decision). Sourced from privacy.org.nz + legislation.govt.nz 2026-12-26.",
+    "notes": "Respond as soon as reasonably practicable and no later than 20 WORKING days (Privacy Act 2020; extensions by notice). Modeled with deadline_unit=working (Mon-Fri; public holidays NOT modeled — computed date can differ from the legal deadline around holidays; check the official calendar). Sourced from privacy.org.nz + legislation.govt.nz 2026-12-26.",
     "verified_at": "2026-12-26"
   }
 ]

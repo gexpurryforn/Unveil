@@ -7,6 +7,7 @@ never be silently wiped), and creating a broker requires provenance
 (source_url + source_license).
 """
 
+import datetime
 import json
 import re
 from urllib.parse import urlparse
@@ -68,6 +69,27 @@ def _check_days(value, field, label):
         raise RegistryError(f"{label} record has invalid {field}: {value!r}")
 
 
+def _check_date(value, field, label):
+    if value in (None, ""):
+        return
+    try:
+        datetime.date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise RegistryError(f"{label} record has invalid {field}: {value!r}") from exc
+
+
+def review_status(next_review_at, today=None):
+    """Freshness bucket for a record's next_review_at date."""
+    if next_review_at is None:
+        return "unknown"
+    today = today or datetime.date.today()
+    if next_review_at < today:
+        return "overdue"
+    if next_review_at == today:
+        return "due_today"
+    return "current"
+
+
 def _validate_jurisdiction(record):
     if not isinstance(record, dict):
         raise RegistryError("jurisdiction record must be a JSON object")
@@ -78,7 +100,16 @@ def _validate_jurisdiction(record):
         raise RegistryError(f"jurisdiction record has invalid code: {code!r}")
     _check_days(record.get("deadline_days"), "deadline_days", "jurisdiction")
     _check_days(record.get("extension_days"), "extension_days", "jurisdiction")
+    if "deadline_unit" in record and record["deadline_unit"] not in (
+        "calendar",
+        "working",
+    ):
+        raise RegistryError(
+            f"jurisdiction record has invalid deadline_unit: {record['deadline_unit']!r}"
+        )
     _check_url(record.get("citation_url"), "citation_url", "jurisdiction")
+    _check_date(record.get("verified_at"), "verified_at", "jurisdiction")
+    _check_date(record.get("next_review_at"), "next_review_at", "jurisdiction")
 
 
 _FACT_BASES = {"verified", "sourced", "inferred", "unknown"}
@@ -126,6 +157,8 @@ def _validate_broker(record):
             ) from exc
     _check_url(record.get("opt_out_url"), "opt_out_url", "broker")
     _check_url(record.get("source_url"), "source_url", "broker")
+    _check_date(record.get("last_verified_at"), "last_verified_at", "broker")
+    _check_date(record.get("next_review_at"), "next_review_at", "broker")
     for field in ("regions", "removal_channels"):
         if field in record and record[field] is not None:
             value = record[field]
@@ -150,9 +183,11 @@ JURISDICTION_FIELDS = [
     "law_name",
     "deadline_days",
     "extension_days",
+    "deadline_unit",
     "citation_url",
     "notes",
     "verified_at",
+    "next_review_at",
 ]
 
 BROKER_FIELDS = [
@@ -168,6 +203,7 @@ BROKER_FIELDS = [
     "source_url",
     "source_license",
     "last_verified_at",
+    "next_review_at",
     "status",
 ]
 
@@ -185,6 +221,8 @@ def import_jurisdictions(path):
             }
             if "verified_at" in defaults:
                 defaults["verified_at"] = defaults["verified_at"] or None
+            if "next_review_at" in defaults:
+                defaults["next_review_at"] = defaults["next_review_at"] or None
             _, was_created = Jurisdiction.objects.update_or_create(
                 code=record["code"], defaults=defaults
             )
@@ -229,6 +267,8 @@ def import_brokers(path):
                 defaults["status"] = defaults["status"] or "active"
             if "last_verified_at" in defaults:
                 defaults["last_verified_at"] = defaults["last_verified_at"] or None
+            if "next_review_at" in defaults:
+                defaults["next_review_at"] = defaults["next_review_at"] or None
             broker_obj, was_created = Broker.objects.update_or_create(
                 slug=record["slug"], defaults=defaults
             )

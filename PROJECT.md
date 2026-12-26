@@ -1,6 +1,6 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-26 (pre-release 0.1.0a1 prepared; M2a done).
+Last updated: 2026-12-26 (pre-release 0.1.0a1 prepared; M2b done).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -72,30 +72,37 @@ default. Not production-ready; no independent audit performed.
   inferred/unknown) in schema+importer+UI; jurisdiction deadlines
   sourced for GB/CA/BR/AU/KR (NZ working-days deliberately unset);
   Optery directory resolved CC BY-NC-SA → do-not-import. 83 tests.
+- M2b (2026-12-26): CPPA import pipeline (`import_cppa`, atomic +
+  dry-run, facts `sourced`, channels/regions never inferred) validated
+  on the real registry file locally (625 brokers, idempotent);
+  `next_review_at` freshness + `review_status`; calendar/working-day
+  deadline units (NZ 20 working, holidays unmodeled); BR/KR confirmed
+  against primary texts. 96 tests.
 
 ## Outstanding tasks
 
-Roadmap (`docs/roadmap.md`): M2b CPPA pipeline → M2c US-state/global
-sourcing → M2d community review → M3 email loop → M4 discovery →
+Roadmap (`docs/roadmap.md`): M2c US-state/global sourcing → M2d
+community review → M3 email loop → M4 discovery →
 M5 web forms → M6 monitoring → M7 hardening/release.
 
 ## Known issues
 
 - Docker path unvalidated on this machine (CI docker job added in
   pre-release; first green CI run still to be observed after push).
-- NZ deadline is 20 *working* days — working-day modeling is an
-  open M2b schema decision; stored null meanwhile.
-- KR/BR deadlines are secondary-sourced pending official-text
-  confirmation (KLRI/planalto) in M2b. JP/IN/BD deadlines unset.
+- NZ modeled as 20 working days (Mon–Fri); public holidays unmodeled
+  — computed dates can differ around holidays (limitation in seed).
+- CPPA dataset lives only in the local gitignored dev DB; committing
+  a snapshot awaits a ca.gov republication-terms check.
+- JP/IN/BD deadlines unset (honest unknowns; see m2-sources.md).
 - Pre-release limitations are enumerated in
   `docs/security/threat-model.md` (no throttling/MFA, SMTP-dependent
   reset mail, dev-grade Docker server, etc.). Not production ready.
 
 ## Current milestone
 
-M2 — Global broker registry (M2a foundation done; M2b CPPA import
-pipeline next). Pre-release `0.1.0a1` prepared locally on branch
-`pre-release-m2`; publishing/tagging awaits owner decision.
+M2 — Global broker registry (M2a+M2b done; M2c sourcing next).
+Pre-release `0.1.0a1` prepared locally on branch `pre-release-m2`;
+publishing/tagging awaits owner decision.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
@@ -103,6 +110,7 @@ cryptography 51.0.1, dj-database-url 3.2.0.
 
 1. Owner decision: publish repo/tag `v0.1.0a1` (checklist in
    `docs/RELEASE.md`; Publik sign-in module only after its own review).
-2. M2b: build CPPA CSV import (facts basis=`sourced`), confirm
-   KR/BR official texts, decide NZ working-day modeling.
-3. M2c: VT/TX/OR + per-jurisdiction primary-source broker records.
+2. Decide CPPA snapshot republication (ca.gov terms check) — dataset
+   currently local-only by design.
+3. M2c: VT/TX/OR ingestion formats + per-jurisdiction primary-source
+   broker records (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR).

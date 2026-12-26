@@ -15,9 +15,15 @@ class Jurisdiction(models.Model):
     law_name = models.CharField(max_length=200)
     deadline_days = models.PositiveIntegerField(null=True, blank=True)
     extension_days = models.PositiveIntegerField(null=True, blank=True)
+    deadline_unit = models.CharField(
+        max_length=16,
+        choices=[("calendar", "Calendar days"), ("working", "Working days")],
+        default="calendar",
+    )
     citation_url = models.URLField(blank=True)
     notes = models.TextField(blank=True)
     verified_at = models.DateField(null=True, blank=True)
+    next_review_at = models.DateField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.code} — {self.law_name}"
@@ -52,6 +58,7 @@ class Broker(models.Model):
     source_url = models.URLField(blank=True)
     source_license = models.CharField(max_length=120, blank=True)
     last_verified_at = models.DateField(null=True, blank=True)
+    next_review_at = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=32, default="active")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

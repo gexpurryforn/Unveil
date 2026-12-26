@@ -4,7 +4,12 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
-from core.lifecycle import InvalidTransition, is_overdue, transition
+from core.lifecycle import (
+    InvalidTransition,
+    compute_deadline,
+    is_overdue,
+    transition,
+)
 from core.models import (
     Broker,
     IdentityProfile,
@@ -190,3 +195,58 @@ class LifecycleReviewFixTests(TestCase):
         self.assertEqual(event.metadata["from_state"], "DRAFT")
         self.assertEqual(event.metadata["to_state"], "APPROVED")
         self.assertEqual(event.metadata["broker_slug"], "example-people-search")
+
+
+class WorkingDayDeadlineTests(TestCase):
+    """Deadline units (M2b): calendar vs working days stay distinct."""
+
+    def setUp(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        self.sent = datetime(2026, 12, 25, 10, 0, tzinfo=dt_timezone.utc)  # Friday
+        self.nz = Jurisdiction.objects.create(
+            code="NZ",
+            name="New Zealand",
+            law_name="Privacy Act 2020",
+            deadline_days=20,
+            deadline_unit="working",
+        )
+
+    def test_working_days_skip_weekends(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        one = Jurisdiction(deadline_days=1, deadline_unit="working")
+        self.assertEqual(
+            compute_deadline(self.sent, one),
+            datetime(2026, 12, 28, 10, 0, tzinfo=dt_timezone.utc),  # Monday
+        )
+        self.assertEqual(
+            compute_deadline(self.sent, self.nz),
+            datetime(2027, 1, 22, 10, 0, tzinfo=dt_timezone.utc),
+        )
+
+    def test_calendar_unit_unchanged(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        cal = Jurisdiction(deadline_days=1, deadline_unit="calendar")
+        self.assertEqual(
+            compute_deadline(self.sent, cal),
+            datetime(2026, 12, 26, 10, 0, tzinfo=dt_timezone.utc),  # Saturday
+        )
+
+    def test_transition_sets_working_deadline(self):
+        user = User.objects.create_user("wd-user", password="x")
+        profile = IdentityProfile.objects.create(owner=user, label="Main")
+        broker = Broker.objects.create(
+            slug="example-people-search", name="Example (fictional)"
+        )
+        req = RemovalRequest.objects.create(
+            profile=profile, broker=broker, jurisdiction=self.nz
+        )
+        transition(req, "APPROVED", now=self.sent)
+        transition(req, "SENT", now=self.sent)
+        from datetime import datetime, timezone as dt_timezone
+
+        self.assertEqual(
+            req.deadline_at, datetime(2027, 1, 22, 10, 0, tzinfo=dt_timezone.utc)
+        )

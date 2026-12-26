@@ -13,7 +13,12 @@ All notable changes are documented here. Format follows
   detail-page rendering).
 - Jurisdiction deadlines sourced for GB, CA, BR, AU, KR (official or
   clearly-labelled secondary sources; see `docs/research/m2-sources.md`).
-  NZ stays unset deliberately (20 working days ≠ calendar days).
+- M2b: CPPA registry import pipeline (`import_cppa`, atomic + dry-run;
+  registration facts `sourced`, channels/regions never inferred),
+  `next_review_at` freshness tracking + `review_status`, and
+  calendar/working-day deadline units (NZ = 20 working days).
+  BR/KR deadlines confirmed against primary texts. Validated on the
+  real CPPA file: 625 brokers imported locally, re-import idempotent.
 
 ### Security
 

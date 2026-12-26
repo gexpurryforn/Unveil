@@ -92,14 +92,34 @@ def can_transition(current, new):
     return new in ALLOWED_TRANSITIONS.get(current, set())
 
 
+def _add_deadline_days(sent_at, days, unit):
+    if unit != "working":
+        return sent_at + timedelta(days=days)
+    # Working days: Mon–Fri, request day itself not counted. Public
+    # holidays are NOT modeled (documented limitation) — a computed
+    # working-day deadline can differ from the legal one around holidays.
+    current = sent_at
+    remaining = days
+    while remaining > 0:
+        current += timedelta(days=1)
+        if current.weekday() < 5:
+            remaining -= 1
+    return current
+
+
 def compute_deadline(sent_at, jurisdiction):
-    """Deadline from jurisdiction data; None when the law is unsourced."""
+    """Deadline from jurisdiction data; None when the law is unsourced.
+
+    Honors ``deadline_unit``: ``calendar`` adds timedelta days;
+    ``working`` adds Mon–Fri business days (holidays unmodeled).
+    """
     if sent_at is None or jurisdiction is None:
         return None
     days = getattr(jurisdiction, "deadline_days", None)
     if days is None:
         return None
-    return sent_at + timedelta(days=days)
+    unit = getattr(jurisdiction, "deadline_unit", "calendar") or "calendar"
+    return _add_deadline_days(sent_at, days, unit)
 
 
 def is_overdue(request, now):

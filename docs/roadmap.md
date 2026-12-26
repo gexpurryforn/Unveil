@@ -22,9 +22,13 @@ null (20 working days), IN/BD/JP honestly null. Evidence:
 Optery directory resolved **CC BY-NC-SA — do not import** (names may
 seed an independent-verification queue only).
 
-- **M2b — CPPA pipeline:** official California CSV → validated import
-  (registration facts basis=`sourced`; procedures remain `unknown`
-  until tested in M3+). Confirm BR/KR deadlines vs official texts.
+- **M2b — CPPA pipeline (done 2026-12-26):** official California CSV →
+  validated import (registration facts basis=`sourced`; procedures
+  remain `unknown` until tested in M3+). Real-file validation: 625
+  created, 0 channels inferred, re-import idempotent. BR/KR confirmed
+  against primary texts (planalto; law.go.kr/KLRI). NZ modeled as
+  20 working days via `deadline_unit` (holidays unmodeled — see design
+  doc). Dataset snapshot is local-only pending republication-terms check.
 - **M2c — US state + global sourcing:** VT/TX/OR formats; per-jurisdiction
   primary-source broker records (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR);
   NZ working-day deadline modeling decision.

@@ -97,8 +97,11 @@ class SeedFileTests(TestCase):
         self.assertEqual(Jurisdiction.objects.get(code="BR").deadline_days, 15)
         self.assertEqual(Jurisdiction.objects.get(code="AU").deadline_days, 30)
         self.assertEqual(Jurisdiction.objects.get(code="KR").deadline_days, 10)
-        # NZ is 20 *working* days — must not be flattened into calendar days.
-        self.assertIsNone(Jurisdiction.objects.get(code="NZ").deadline_days)
+        # NZ is 20 *working* days — modeled with the working unit, never
+        # flattened into calendar days.
+        nz = Jurisdiction.objects.get(code="NZ")
+        self.assertEqual(nz.deadline_days, 20)
+        self.assertEqual(nz.deadline_unit, "working")
         # India DPDP is modeled honestly: no fabricated deadline.
         self.assertIsNone(Jurisdiction.objects.get(code="IN").deadline_days)
 
@@ -212,3 +215,67 @@ class BrokerFactImportTests(TestCase):
             import_brokers(write_json([payload]))
         self.assertEqual(Broker.objects.count(), 0)
         self.assertEqual(BrokerFact.objects.count(), 0)
+
+
+class FreshnessAndUnitTests(TestCase):
+    def test_invalid_deadline_unit_rejected(self):
+        rec = {
+            "code": "EU",
+            "name": "European Union",
+            "law_name": "GDPR",
+            "deadline_days": 30,
+            "deadline_unit": "lunar",
+        }
+        with self.assertRaises(RegistryError):
+            import_jurisdictions(write_json([rec]))
+
+    def test_next_review_imported_and_preserved_for_jurisdiction(self):
+        rec = {
+            "code": "EU",
+            "name": "European Union",
+            "law_name": "GDPR",
+            "deadline_days": 30,
+            "next_review_at": "2027-06-30",
+        }
+        import_jurisdictions(write_json([rec]))
+        self.assertEqual(
+            str(Jurisdiction.objects.get(code="EU").next_review_at), "2027-06-30"
+        )
+        rec2 = {"code": "EU", "name": "European Union", "law_name": "GDPR v2"}
+        import_jurisdictions(write_json([rec2]))
+        self.assertEqual(
+            str(Jurisdiction.objects.get(code="EU").next_review_at), "2027-06-30"
+        )
+
+    def test_next_review_preserved_for_broker_partial_update(self):
+        import_brokers(
+            write_json([broker_payload(next_review_at="2027-03-01")])
+        )
+        minimal = {"slug": "example-people-search", "name": "Renamed Example"}
+        import_brokers(write_json([minimal]))
+        self.assertEqual(
+            str(Broker.objects.get().next_review_at), "2027-03-01"
+        )
+
+    def test_review_status_helper(self):
+        import datetime
+
+        from core.registry import review_status
+
+        today = datetime.date(2026, 12, 26)
+        self.assertEqual(review_status(None, today), "unknown")
+        self.assertEqual(
+            review_status(datetime.date(2027, 1, 1), today), "current"
+        )
+        self.assertEqual(review_status(today, today), "due_today")
+        self.assertEqual(
+            review_status(datetime.date(2026, 12, 25), today), "overdue"
+        )
+
+    def test_channels_never_inferred_from_jurisdiction_rights(self):
+        # A broker record with no channel evidence stays channel-less,
+        # even though jurisdictions provide deletion rights.
+        payload = broker_payload()
+        del payload["removal_channels"]
+        import_brokers(write_json([payload]))
+        self.assertEqual(Broker.objects.get().removal_channels, [])
