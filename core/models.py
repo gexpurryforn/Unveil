@@ -3,6 +3,7 @@ import json
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from .crypto import VaultError, decrypt_text, encrypt_text
 
@@ -228,6 +229,109 @@ class AuditEvent(models.Model):
         return self.action
 
 
+class DiscoveryScan(models.Model):
+    """One discovery scan run: identifier-led candidate discovery.
+
+    The identifier value is stored only as a salted hash; plaintext
+    identifiers are never persisted (see core/discovery/engine.py).
+    """
+
+    IDENTIFIER_TYPE_CHOICES = [
+        ("email", "Email"),
+        ("phone", "Phone"),
+        ("username", "Username"),
+        ("name", "Name"),
+    ]
+
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("running", "Running"),
+        ("completed", "Completed"),
+        ("failed", "Failed"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="discovery_scans",
+    )
+    identifier_type = models.CharField(max_length=16, choices=IDENTIFIER_TYPE_CHOICES)
+    identifier_value_hash = models.CharField(max_length=128)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="pending")
+    source_count = models.PositiveIntegerField(default=0)
+    finding_count = models.PositiveIntegerField(default=0)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def save(self, *args, **kwargs):
+        if self.status in ("completed", "failed") and not self.finished_at:
+            self.finished_at = timezone.now()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.identifier_type} scan ({self.status})"
+
+
+class DiscoveryFinding(models.Model):
+    """One candidate discovery finding.
+
+    Confidence tiers keep epistemic status explicit:
+    ``verified`` (independently confirmed), ``corroborated`` (multiple
+    sources agree), ``unverified`` (single source, candidate only — never
+    presented as confirmed). ``sourced`` is retained for broker-registry
+    links (registration facts only, never tested outcomes).
+    """
+
+    CONFIDENCE_CHOICES = [
+        ("verified", "Verified"),
+        ("corroborated", "Corroborated"),
+        ("unverified", "Unverified"),
+        ("sourced", "Sourced"),
+    ]
+
+    scan = models.ForeignKey(
+        DiscoveryScan, on_delete=models.CASCADE, related_name="findings"
+    )
+    source = models.CharField(max_length=128)
+    source_type = models.CharField(max_length=64)
+    identifier_matched = models.CharField(max_length=128)
+    match_value = models.CharField(max_length=255)
+    confidence = models.CharField(max_length=16, choices=CONFIDENCE_CHOICES)
+    evidence = models.TextField(blank=True)
+    source_url = models.URLField(blank=True)
+    found_at = models.DateTimeField(auto_now_add=True)
+    dismissed = models.BooleanField(default=False)
+    dismissed_at = models.DateTimeField(null=True, blank=True)
+    dismissed_reason = models.TextField(blank=True)
+    removal_request = models.ForeignKey(
+        "RemovalRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="discovery_findings",
+    )
+
+    class Meta:
+        ordering = ["-found_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["scan", "source", "match_value"],
+                name="one_finding_per_scan_source_match",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.dismissed and not self.dismissed_at:
+            self.dismissed_at = timezone.now()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.source} — {self.match_value} [{self.confidence}]"
+
+
 class RemovalRequest(models.Model):
     """One removal/opt-out effort for one profile at one broker.
 
@@ -281,6 +385,11 @@ class RemovalRequest(models.Model):
     deadline_at = models.DateTimeField(null=True, blank=True)
     next_action_at = models.DateTimeField(null=True, blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
+    evidence = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Redacted metadata only — ids/slugs/states/counts, never profile payloads or raw identity data.",
+    )
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

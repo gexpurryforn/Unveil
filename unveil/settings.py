@@ -140,3 +140,8 @@ EMAIL_HOST_PASSWORD = os.environ.get("UNVEIL_EMAIL_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("UNVEIL_EMAIL_USE_TLS", "0") == "1"
 DEFAULT_FROM_EMAIL = os.environ.get("UNVEIL_EMAIL_FROM", "webmaster@localhost")
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
+
+# Optional Have I Been Pwned k-anonymity breach lookup (M4). Not required;
+# the breach adapter skips gracefully when unset. Never send raw email to
+# HIBP — only the first 6 hex chars of the SHA-1 hash (k-anonymity).
+UNVEIL_HIBP_API_KEY = os.environ.get("UNVEIL_HIBP_API_KEY", "")

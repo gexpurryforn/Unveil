@@ -53,7 +53,14 @@ class LifecycleTests(TestCase):
         transition(req, "ACKNOWLEDGED", now=self.t0)
         transition(req, "PROCESSING", now=self.t0)
         transition(req, "BROKER_CLAIMS_REMOVED", now=self.t0)
-        transition(req, "VERIFIED_REMOVED", verified=True, now=self.t0)
+        transition(
+            req,
+            "VERIFIED_REMOVED",
+            verified=True,
+            evidence_type="re-check",
+            evidence_ref="re-check-2026-01-15",
+            now=self.t0,
+        )
         self.assertEqual(req.state, "VERIFIED_REMOVED")
 
     def test_verified_requires_recheck_flag(self):
@@ -93,7 +100,14 @@ class LifecycleTests(TestCase):
         req = self.make_request()
         for state in ["APPROVED", "SENT", "PROCESSING", "BROKER_CLAIMS_REMOVED"]:
             transition(req, state, now=self.t0)
-        transition(req, "VERIFIED_REMOVED", verified=True, now=self.t0)
+        transition(
+            req,
+            "VERIFIED_REMOVED",
+            verified=True,
+            evidence_type="re-check",
+            evidence_ref="re-check-2026-01-15",
+            now=self.t0,
+        )
         transition(req, "REAPPEARED", now=self.t0)
         self.assertEqual(req.state, "REAPPEARED")
 
@@ -132,14 +146,28 @@ class LifecycleReviewFixTests(TestCase):
     def test_acknowledged_to_verified_with_recheck(self):
         req = self.to_sent(self.make_request())
         transition(req, "ACKNOWLEDGED", now=self.t0)
-        transition(req, "VERIFIED_REMOVED", verified=True, now=self.t0)
+        transition(
+            req,
+            "VERIFIED_REMOVED",
+            verified=True,
+            evidence_type="re-check",
+            evidence_ref="re-check-2026-01-15",
+            now=self.t0,
+        )
         self.assertEqual(req.state, "VERIFIED_REMOVED")
 
     def test_reappeared_cannot_skip_approval(self):
         req = self.to_sent(self.make_request())
         transition(req, "PROCESSING", now=self.t0)
         transition(req, "BROKER_CLAIMS_REMOVED", now=self.t0)
-        transition(req, "VERIFIED_REMOVED", verified=True, now=self.t0)
+        transition(
+            req,
+            "VERIFIED_REMOVED",
+            verified=True,
+            evidence_type="re-check",
+            evidence_ref="re-check-2026-01-15",
+            now=self.t0,
+        )
         transition(req, "REAPPEARED", now=self.t0)
         with self.assertRaises(InvalidTransition):
             transition(req, "SENT", now=self.t0)

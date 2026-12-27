@@ -155,7 +155,16 @@ def _check_actor(request, actor):
         raise PermissionDenied("removal request belongs to another user")
 
 
-def transition(request, new_state, *, verified=False, actor=None, now=None):
+def transition(
+    request,
+    new_state,
+    *,
+    verified=False,
+    actor=None,
+    now=None,
+    evidence_type=None,
+    evidence_ref=None,
+):
     now = now or timezone.now()
     current = request.state
     if actor is not None:
@@ -166,6 +175,11 @@ def transition(request, new_state, *, verified=False, actor=None, now=None):
         if not verified or current not in VERIFIABLE_FROM:
             raise InvalidTransition(
                 "verified removal requires an explicit re-check"
+            )
+        if not evidence_type or not evidence_ref:
+            raise InvalidTransition(
+                "verified removal requires evidence: evidence_type and "
+                "evidence_ref must be provided"
             )
         if not can_transition(current, new_state):
             raise InvalidTransition(f"{current} -> {new_state} is not allowed")
@@ -192,6 +206,10 @@ def transition(request, new_state, *, verified=False, actor=None, now=None):
         request.next_action_at = now  # send promptly; cadence applies
                                       # to follow-ups after SENT.
     request.state = new_state
+    if evidence_type or evidence_ref:
+        evidence = dict(request.evidence or {})
+        evidence[evidence_type or "transition"] = evidence_ref
+        request.evidence = evidence
     if new_state == "SENT":
         request.sent_at = now
         request.deadline_at = compute_deadline(
