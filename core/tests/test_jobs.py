@@ -150,6 +150,56 @@ class JobHandlerTests(TestCase):
         self.assertEqual(req.state, "APPROVED")  # not transitioned
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_manual_confirmation_transitions_to_sent_with_deadline(self):
+        """Manual confirmation marks the attempt confirmed and transitions
+        APPROVED -> SENT, starting the response deadline from confirmation."""
+        from core.submissions.adapters.manual import ManualAdapter
+        from core.lifecycle import compute_deadline
+
+        self.broker.opt_out_url = "https://broker.example.invalid/opt-out"
+        self.broker.save()
+
+        req = self.make_request("APPROVED", "manual")
+        # Prepare the submission (as the scheduler handler would).
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:manual-confirm",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+        self.assertIsNone(req.sent_at)
+        self.assertIsNone(req.deadline_at)
+
+        attempt = req.submission_attempts.get(state="prepared")
+        ManualAdapter().confirm(attempt.pk, self.user)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.state, "confirmed")
+        self.assertIsNotNone(attempt.confirmed_at)
+
+        # Now transition to SENT (as the confirmation view does).
+        from core.lifecycle import transition, compute_deadline
+
+        transition(req, "SENT", actor=self.user, now=timezone.now())
+        req.refresh_from_db()
+        self.assertEqual(req.state, "SENT")
+        self.assertIsNotNone(req.sent_at)
+        self.assertEqual(
+            req.deadline_at,
+            compute_deadline(req.sent_at, req.jurisdiction),
+        )
+        # Audit event for the confirmation.
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                action="submission.confirmed",
+                target_type="RemovalRequest",
+                target_id=str(req.pk),
+            ).exists()
+        )
+
     def test_submission_send_missing_request_cancels_job(self):
         job = ScheduledJob.objects.create(
             job_type="submission_send",
