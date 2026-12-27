@@ -14,6 +14,7 @@ from core.models import (
     ScheduledJob,
 )
 from core.jobs import (
+    discovery_recheck_handler,
     discovery_run_handler,
     submission_send_handler,
     HANDLERS,
@@ -174,3 +175,41 @@ class JobHandlerTests(TestCase):
         self.assertIn("email_poll", HANDLERS)
         self.assertIn("deadline_followup", HANDLERS)
         self.assertIn("verification_check", HANDLERS)
+        self.assertIn("discovery_recheck", HANDLERS)
+
+    def test_discovery_recheck_hash_only_scan_records_unsupported(self):
+        scan = DiscoveryScan.objects.create(
+            user=self.user,
+            identifier_type="email",
+            identifier_value_hash="x" * 64,
+            status="completed",
+        )
+        # no encrypted value -> hash-only
+        job = ScheduledJob.objects.create(
+            job_type="discovery_recheck",
+            payload={"scan_id": scan.pk},
+            dedupe_key="job:recheck:hashonly",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        discovery_recheck_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.DONE)
+        rescan = DiscoveryScan.objects.get(recheck_of=scan)
+        self.assertEqual(rescan.status, "completed")
+        self.assertEqual(rescan.finding_count, 0)
+        self.assertTrue(
+            any(r["error_class"] == "not_implemented" for r in rescan.adapter_results)
+        )
+
+    def test_discovery_recheck_missing_scan_cancels_job(self):
+        job = ScheduledJob.objects.create(
+            job_type="discovery_recheck",
+            payload={"scan_id": 99999},
+            dedupe_key="job:recheck:missing",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        discovery_recheck_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.CANCELLED)

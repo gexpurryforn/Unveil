@@ -11,7 +11,7 @@ import logging
 from django.utils import timezone
 
 from core.audit import record_event
-from core.models import RemovalRequest, ScheduledJob
+from core.models import DiscoveryScan, RemovalRequest, ScheduledJob
 from core.submissions.adapters.email import EmailSubmissionAdapter
 from core.submissions.adapters.manual import ManualAdapter
 from core.submissions.base import DisclosurePlan
@@ -147,6 +147,67 @@ def verification_check_handler(job):
     """Re-check verified removals (stub: implemented in Task 13)."""
 
     job.complete()
+
+
+@register_handler("discovery_recheck")
+def discovery_recheck_handler(job):
+    """Re-run discovery for an existing scan to detect re-listing.
+
+    Hash-only scans (no encrypted identifier value) cannot be rechecked:
+    the result is recorded honestly as recheck_unsupported.
+    """
+
+    from core.discovery.engine import DiscoveryEngine
+
+    scan_id = job.payload.get("scan_id")
+    if scan_id is None:
+        job.fail("permanent", "missing scan_id in payload")
+        return
+    try:
+        scan = DiscoveryScan.objects.select_related("user").get(pk=scan_id)
+    except DiscoveryScan.DoesNotExist:
+        job.cancel()
+        return
+    if not scan.identifier_value_encrypted:
+        # hash-only scan: cannot recheck — record honestly
+        rescan = DiscoveryScan.objects.create(
+            user=scan.user,
+            identifier_type=scan.identifier_type,
+            identifier_value_hash=scan.identifier_value_hash,
+            recheck_of=scan,
+            status="completed",
+        )
+        rescan.adapter_results = [
+            {
+                "adapter": "system",
+                "ok": False,
+                "error_class": "not_implemented",
+                "message": "recheck_unsupported: hash-only scan has no encrypted identifier value",
+                "duration_ms": 0,
+            }
+        ]
+        rescan.source_count = 0
+        rescan.finding_count = 0
+        rescan.save()
+        job.complete()
+        return
+    try:
+        identifier_value = scan.get_identifier_value()
+        user = _user_from_scan(scan)
+        rescan = DiscoveryScan.objects.create(
+            user=scan.user,
+            identifier_type=scan.identifier_type,
+            identifier_value_hash=scan.identifier_value_hash,
+            recheck_of=scan,
+            status="running",
+        )
+        rescan.set_identifier_value(identifier_value)
+        rescan.save()
+        DiscoveryEngine()._execute_into(rescan, identifier_value)
+        job.complete()
+    except Exception as exc:
+        logger.exception("discovery_recheck failed for job %s", job.pk)
+        job.fail("transient", str(exc)[:200])
 
 
 def dispatch(job):

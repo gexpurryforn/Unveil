@@ -274,6 +274,14 @@ class DiscoveryScan(models.Model):
         blank=True,
         help_text="Per-adapter execution results: [{adapter, ok, error_class, message, duration_ms}]. Redacted.",
     )
+    recheck_of = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="rechecks",
+        help_text="If this scan is a re-check of an earlier scan, links to it.",
+    )
 
     class Meta:
         ordering = ["-started_at"]
@@ -338,6 +346,11 @@ class DiscoveryFinding(models.Model):
     evidence = models.TextField(blank=True)
     source_url = models.URLField(blank=True)
     found_at = models.DateTimeField(auto_now_add=True)
+    first_seen_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When this (source, match_value) was first seen across "
+        "all scans for this identifier. Null = not yet cross-scan deduplicated.",
+    )
     dismissed = models.BooleanField(default=False)
     dismissed_at = models.DateTimeField(null=True, blank=True)
     dismissed_reason = models.TextField(blank=True)

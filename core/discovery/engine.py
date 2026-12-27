@@ -101,7 +101,29 @@ class DiscoveryEngine:
             scan.status = "completed"
         scan.save()
 
+        # Schedule a re-check for original scans (not re-checks themselves),
+        # so the chain doesn't recurse indefinitely.
+        if scan.status == "completed" and scan.recheck_of is None:
+            self._enqueue_recheck(scan)
+
         return scan
+
+    def _enqueue_recheck(self, scan):
+        from django.conf import settings
+        from django.utils import timezone as tz
+        from datetime import timedelta
+
+        from core.models import ScheduledJob
+
+        recheck_at = tz.now() + timedelta(
+            days=getattr(settings, "UNVEIL_RECHECK_DAYS", 30)
+        )
+        ScheduledJob.objects.create_dedupe(
+            job_type="discovery_recheck",
+            payload={"scan_id": scan.pk},
+            dedupe_key=f"recheck:{scan.pk}",
+            run_at=recheck_at,
+        )
 
     def _run_one_adapter(self, adapter, identifier_value):
         """Run a single adapter, capturing timing and errors.
@@ -124,6 +146,17 @@ class DiscoveryEngine:
     def _persist_findings(self, scan, drafts):
         seen = set()
         created = []
+        # Cross-scan dedup: findings already seen for this identifier keep
+        # their original first_seen_at; genuinely new ones are stamped now.
+        earlier = DiscoveryFinding.objects.filter(
+            scan__identifier_value_hash=scan.identifier_value_hash,
+        ).exclude(scan=scan)
+        first_seen_map = {}
+        for f in earlier:
+            key = (f.source, f.match_value)
+            if key not in first_seen_map or f.found_at < first_seen_map[key]:
+                first_seen_map[key] = f.found_at
+        now = timezone.now()
         for draft in drafts:
             key = (draft.source, draft.match_value)
             if key in seen:
@@ -139,6 +172,7 @@ class DiscoveryEngine:
                     confidence=draft.confidence,
                     evidence=draft.evidence,
                     source_url=draft.source_url,
+                    first_seen_at=first_seen_map.get(key, now),
                 )
             )
         DiscoveryFinding.objects.bulk_create(created)
