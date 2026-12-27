@@ -1,0 +1,83 @@
+[
+  {
+    "slug": "192-com",
+    "name": "192.com",
+    "category": "people_search",
+    "regions": ["GB"],
+    "privacy_email": "feedback@192.com",
+    "opt_out_url": "https://www.192.com/c01/new-request",
+    "submission_channels": [
+      {
+        "channel": "web_form",
+        "value": "https://www.192.com/c01/new-request",
+        "basis": "verified"
+      }
+    ],
+    "verification_notes": "Official UK people-search directory with a self-service removal form. Read via the official removal page and third-party guides on 2026-12-27. Procedure documented, NOT tested by Unveil (no live submission made). Removal covers the listing; suppression file kept to prevent re-listing from refreshed sources. One form per name+address; up to five further inhabitants at same address per form.",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://www.192.com/c01/new-request",
+    "source_license": "Official removal form (factual reference)",
+    "last_verified_at": "2026-12-27",
+    "next_review_at": "2027-06-27",
+    "status": "active",
+    "facts": [
+      {
+        "field_name": "opt_out_url",
+        "basis": "verified",
+        "summary": "Official removal form requires name, full UK postcode, and email for a confirmation link. One form per name+address combination.",
+        "source_url": "https://www.192.com/c01/new-request",
+        "source_license": "Official removal form (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "submission_method",
+        "basis": "verified",
+        "summary": "Web form: submit name and postcode, then click the confirmation link sent by email. Removal usually effective within 24 hours (per 192.com privacy notice).",
+        "source_url": "https://www.192.com/c01/new-request",
+        "source_license": "Official removal form (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "response_period",
+        "basis": "sourced",
+        "summary": "192.com states removals are usually effected within 24 hours of confirmation; help pages say normally 48 hours.",
+        "source_url": "https://www.192.com/c01/new-request",
+        "source_license": "Official removal form (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "identity_verification",
+        "basis": "sourced",
+        "summary": "No identity document requested on the removal form; email confirmation required. Requests accepted only for the subject or immediate family.",
+        "source_url": "https://www.192.com/c01/new-request",
+        "source_license": "Official removal form (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "recurrence",
+        "basis": "sourced",
+        "summary": "192.com keeps a name-and-postcode suppression file so removed details do not return from refreshed sources.",
+        "source_url": "https://www.192.com/c01/new-request",
+        "source_license": "Official removal form (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "contribution_data_sources",
+        "basis": "unknown",
+        "summary": "The specific public sources 192.com aggregates are not stated on the removal page.",
+        "source_url": "",
+        "source_license": "",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "representative_requests",
+        "basis": "unknown",
+        "summary": "Whether authorized representatives may submit is not stated on the removal page.",
+        "source_url": "",
+        "source_license": "",
+        "checked_at": "2026-12-27"
+      }
+    ]
+  }
+]
