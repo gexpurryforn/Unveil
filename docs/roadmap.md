@@ -100,12 +100,23 @@ specificity, raw state enums on the dashboard, the unpaginated broker
 directory, header flush, `/favicon.ico` 404 and inline footer styles
 all fixed. Full suite 182 tests passing.
 
-## M5 — Assisted web forms
+## M5 — Broker Coverage & Real-World Workflow Readiness (done 2026-12-27)
 
-Playwright runners per broker with human-in-loop CAPTCHA/identity
-steps, drift detection when forms change, community plugin review.
-Exit: form runner cannot submit identity documents without explicit
-per-broker user opt-in.
+Submission adapter system (email + manual channels, idempotency keys,
+approval re-check at execution time), persistent database-backed
+tick-loop scheduler (atomic claiming, leases, exponential backoff,
+stale-job recovery), discovery re-checks with encrypted identifier
+storage (AES-GCM, user-bound AAD) and cross-scan dedup, IMAP response
+classification (8 classes, synthetic mailboxes, untrusted input),
+deadline follow-up reminders (minimal, no identity data), verification
+check (honest recheck_unsupported), adversarial security regression
+tests. Broker coverage expanded to UK (192.com) plus 6 staged BR/IN/BD
+records pending review. Fictional broker records isolated to test
+fixtures. 248 tests passing; remote CI green.
+
+Exit: submission adapters + scheduler tested; discovery re-checks and
+email classification working; broker records sourced at evidence tier;
+no unsupported claims.
 
 ## M6 — Monitoring & dashboard maturity
 
