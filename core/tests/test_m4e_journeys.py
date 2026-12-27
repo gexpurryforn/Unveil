@@ -18,6 +18,7 @@ from core.models import (
     IdentityProfile,
     Jurisdiction,
     RemovalRequest,
+    ScheduledJob,
 )
 
 
@@ -257,6 +258,21 @@ class RemovalRequestJourneyTests(TestCase):
         req.refresh_from_db()
         self.assertEqual(req.state, "APPROVED")
         self.assertEqual(req.approved_by, self.user)
+
+    def test_authorize_enqueues_submission_job_and_stays_approved(self):
+        req = RemovalRequest.objects.create(
+            profile=self.profile, broker=self.broker,
+            jurisdiction=self.jurisdiction, state="DRAFT",
+        )
+        response = self.client.post(reverse("removal-request-authorize", args=[req.pk]), {"confirm": "yes"})
+        self.assertEqual(response.status_code, 302)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")  # not auto-sent
+        job = ScheduledJob.objects.get(
+            job_type="submission_send", payload__request_id=req.pk
+        )
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+        self.assertEqual(job.dedupe_key, f"submit:{req.pk}:{int(req.approved_at.timestamp())}")
 
     def test_cross_account_removal_isolation(self):
         other = User.objects.create_user("synthetic-removal-other", password="x")

@@ -26,6 +26,7 @@ from .models import (
     IdentityProfile,
     Jurisdiction,
     RemovalRequest,
+    ScheduledJob,
     profiles_for,
     requests_for,
 )
@@ -425,6 +426,14 @@ def removal_request_authorize(request, pk):
     if request.method == "POST":
         if request.POST.get("confirm") == "yes":
             transition(removal_request, "APPROVED", actor=request.user, now=timezone.now())
+            # Enqueue a submission job; the request stays APPROVED until the
+            # scheduler (or send_removal --confirm) actually sends it.
+            ScheduledJob.objects.create_dedupe(
+                job_type="submission_send",
+                payload={"request_id": removal_request.pk},
+                dedupe_key=f"submit:{removal_request.pk}:{int(removal_request.approved_at.timestamp())}",
+                run_at=timezone.now(),
+            )
             return redirect("removal-request-detail", pk=removal_request.pk)
         return redirect("removal-request-detail", pk=removal_request.pk)
     return render(
