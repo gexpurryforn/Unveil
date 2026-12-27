@@ -2,11 +2,11 @@
 
 {% block content %}
   <div class="card max-w-lg mx-auto">
-    <h2 class="text-lg font-semibold mb-4">Start a discovery scan</h2>
-    <p class="text-sm text-slate-600 mb-4">
+    <h2 class="font-semibold text-ink mb-3">Start a discovery scan</h2>
+    <p class="text-sm text-muted mb-5">
       Enter an identifier to discover where your information may appear across
       data brokers and people-search sites. Results are categorized by
-      confidence level&mdash;never presented as confirmed without evidence.
+      confidence level — never presented as confirmed without evidence.
     </p>
 
     <form method="post">
@@ -31,7 +31,7 @@
     </form>
 
     {% if error %}
-      <div class="alert alert-error">{{ error }}</div>
+      <div class="alert alert-error mt-4">{{ error }}</div>
     {% endif %}
   </div>
 {% endblock %}

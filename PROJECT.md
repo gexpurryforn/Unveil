@@ -1,6 +1,6 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-27 (0.1.0a1 published; M3 merged; M4a-4c + M4d website done).
+Last updated: 2026-12-27 (0.1.0a1 published; M3 merged; M4a-4c + M4d website + M4e QA done).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -117,6 +117,18 @@ default. Not production-ready; no independent audit performed.
   password reset/change templates (`core` ordered first in
   `INSTALLED_APPS` so project registration templates override admin's).
   Full suite: 164 tests passing; `manage.py check` clean.
+- M4e product QA & visual refinement (2026-12-27): unslop design pass
+  across all pages (quiet neutral ramp, single teal accent, 4px spacing,
+  sentence-case copy, no emoji, nested radii, focus rings), landing hero
+  as a scene, profile list now shows field counts not plaintext values,
+  `safe_url` template filter for finding/opt-out links, fixed
+  `removal_request_detail`/`removal_request_authorize` context-key bug
+  (was colliding with Django's `request` context processor, so
+  broker/profile data never rendered), 18 new end-to-end journey tests
+  (auth, CSRF, cross-account isolation, profile CRUD, discovery scans,
+  finding dismissal, broker browsing, removal authorization, lifecycle,
+  account deletion). Full suite: 182 tests passing; `manage.py check`
+  clean.
 
 ## Outstanding tasks
 
@@ -157,9 +169,9 @@ see Known issues) → M4 discovery/verification → M5 assisted web forms
 
 M4 — Discovery architecture done (M4a-4c); M4b removal-verification
 evidence done; M4c website integration spec done; M4d website
-implementation done (branch `m4d-website`). Broker research (primary-
-source opt-out procedures) continues under M3/M4. `0.1.0a1` published
-on `main`.
+implementation done; M4e product QA & visual refinement done (branch
+`m4d-website`). Broker research (primary-source opt-out procedures)
+continues under M3/M4. `0.1.0a1` published on `main`.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
@@ -169,8 +181,8 @@ cryptography 51.0.1, dj-database-url 3.2.0.
    brokers (Spokeo, BeenVerified, Whitepages, TruthFinder,
    FastPeopleSearch) plus UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR jurisdiction
    records; facts only at their evidence tier, nothing invented.
-2. Review/merge `m4d-website`; visual pass in a browser against the
-   design system, then address any template classes with no CSS rules.
+2. Review/merge `m4d-website` (M4d + M4e complete; 182 tests green,
+   browser QA done on public pages). Then address M5 assisted web forms.
 3. Decide whether a future release commits a transformed CPPA
    snapshot (terms resolved; currently pipeline-only by design).
 4. Publik HQ listing only after owner approval + sign-in-module

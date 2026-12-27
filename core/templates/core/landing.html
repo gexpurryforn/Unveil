@@ -1,15 +1,16 @@
 {% extends "core/base.html" %}
 
 {% block content %}
-  <section class="mt-6">
-    <div class="text-center mt-8">
-      <h1 class="text-3xl font-bold text-slate-900 mt-2">Personal data removal,<br>without the subscription.</h1>
-      <p class="text-lg text-slate-600 mt-3 max-w-2xl mx-auto">
+  <section class="hero">
+    <div class="scene" aria-hidden="true"></div>
+    <div class="container content">
+      <h1>Personal data removal, without the subscription.</h1>
+      <p class="text-lg text-muted mt-3 max-w-xl">
         Discover where your personal information is exposed, submit broker
         opt-out and deletion requests, track progress against legal deadlines,
-        and verify removals&mdash;free, open source, and self-hostable.
+        and verify removals — free, open source, and self-hostable.
       </p>
-      <div class="mt-6 flex flex-col sm:flex-row gap-2 justify-center">
+      <div class="cta">
         <a href="{% url 'signup' %}" class="btn btn-primary btn-lg">Create your account</a>
         <a href="{% url 'login' %}" class="btn btn-ghost btn-sm">Log in</a>
       </div>
@@ -18,41 +19,41 @@
 
   <section class="mt-8">
     <div class="container">
-      <h2 class="text-xl font-semibold mb-4">How Unveil works</h2>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div class="card p-4">
-          <h3 class="font-semibold text-slate-900 mb-2">1. Save your identity</h3>
-          <p class="text-sm text-slate-600">
-            Create an encrypted identity profile with the details data brokers
-            need to find your records. Stored locally with AES-256 encryption&mdash;
-            we never see your plaintext data.
+      <h2 class="text-lg font-semibold mb-6">How Unveil works</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="card p-5">
+          <h3 class="font-semibold text-ink mb-3">1. Save your identity</h3>
+          <p class="text-sm text-muted">
+            Create an encrypted identity profile with the details brokers use to
+            find your records. Stored with AES-256 encryption — we never see
+            your plaintext data.
           </p>
         </div>
-        <div class="card p-4">
-          <h3 class="font-semibold text-slate-900 mb-2">2. Discover exposures</h3>
-          <p class="text-sm text-slate-600">
-            Run scans to find where your information may appear&mdash;data brokers,
-            people-search sites, and breach records. Every result is labeled with
-            its confidence level and provenance.
+        <div class="card p-5">
+          <h3 class="font-semibold text-ink mb-3">2. Discover exposures</h3>
+          <p class="text-sm text-muted">
+            Run scans to find where your information may appear — data brokers,
+            people-search sites, and breach records. Every result carries its
+            confidence level and provenance.
           </p>
         </div>
-        <div class="card p-4">
-          <h3 class="font-semibold text-slate-900 mb-2">3. Request removal</h3>
-          <p class="text-sm text-slate-600">
-            Submit opt-out and deletion requests to brokers. Explicitly approve
-            every request before it goes out. Track progress from submission to
-            independent verification.
+        <div class="card p-5">
+          <h3 class="font-semibold text-ink mb-3">3. Request removal</h3>
+          <p class="text-sm text-muted">
+            Submit opt-out and deletion requests to brokers. Approve every
+            request before it goes out. Track from submission to independent
+            verification.
           </p>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="mt-8" style="background-color: var(--color-slate-50);">
+  <section class="mt-8" style="background-color: var(--color-base-50);">
     <div class="container">
       <div class="card p-6">
-        <h2 class="text-xl font-semibold mb-4">Privacy by design</h2>
-        <ul class="list space-y-3 text-sm text-slate-700 mb-4">
+        <h2 class="text-lg font-semibold mb-4">Privacy by design</h2>
+        <ul class="list space-y-4 text-sm text-muted mb-0">
           <li class="list-item">
             <strong>Encrypted at rest:</strong> Identity profiles are encrypted
             with AES-256-GCM and bound to your account.
@@ -70,7 +71,7 @@
             Verify the code yourself.
           </li>
         </ul>
-        <p class="text-sm text-slate-500">
+        <p class="text-xs text-muted mt-5">
           Unveil is a pre-release (0.1.0a1) and is not yet production-ready. See
           our security documentation for known limitations.
         </p>
@@ -80,25 +81,25 @@
 
   <section class="mt-8">
     <div class="container">
-      <h2 class="text-xl font-semibold mb-4">Broker coverage</h2>
-      <p class="text-sm text-slate-600 mb-4">
+      <h2 class="text-lg font-semibold mb-6">Broker coverage</h2>
+      <p class="text-sm text-muted mb-6">
         Unveil works with any data broker that publishes a removal procedure.
         The broker directory is community-maintained with per-record provenance
         so you can see exactly where each record came from.
       </p>
-      <div class="card p-4">
-        <h3 class="font-semibold text-slate-900 mb-2">Documented brokers</h3>
-        <p class="text-sm text-slate-600">
+      <div class="card p-5">
+        <h3 class="font-semibold text-ink mb-3">Documented brokers</h3>
+        <p class="text-sm text-muted mb-3">
           The broker directory includes public records from official registries
           including the California Data Broker Registry (625 brokers) and other
           public sources. Each record carries its source and license so you can
           verify the provenance yourself.
         </p>
-        <p class="text-sm text-slate-600 mt-2">
+        <p class="text-sm text-muted mb-0">
           <strong>Covered jurisdictions:</strong> United States, United Kingdom,
           European Union, Canada, Australia, New Zealand, Brazil, India,
-          Bangladesh, Japan, South Korea&mdash;with deadlines and legal
-          requirements sourced from official texts where available.
+          Bangladesh, Japan, South Korea — with deadlines and legal requirements
+          sourced from official texts where available.
         </p>
       </div>
     </div>
@@ -106,8 +107,8 @@
 
   <section class="mt-8">
     <div class="container text-center">
-      <h2 class="text-xl font-semibold mb-4">Ready to get started?</h2>
-      <p class="text-sm text-slate-600 mb-4">
+      <h2 class="text-lg font-semibold mb-3">Ready to get started?</h2>
+      <p class="text-sm text-muted mb-5">
         Create your free account and start discovering where your information
         is exposed.
       </p>

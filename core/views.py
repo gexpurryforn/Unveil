@@ -206,15 +206,21 @@ def scan_detail(request, pk):
 @login_required
 @require_http_methods(["POST"])
 def finding_dismiss(request, pk):
-    try:
-        body = json.loads(request.body or "{}")
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "invalid JSON"}, status=400)
+    if request.content_type == "application/json":
+        try:
+            body = json.loads(request.body or "{}")
+        except json.JSONDecodeError:
+            return JsonResponse({"error": "invalid JSON"}, status=400)
+        reason = (body.get("reason") or "").strip()
+    else:
+        reason = (request.POST.get("reason") or "").strip()
     finding = get_object_or_404(DiscoveryFinding, pk=pk, scan__user=request.user)
     finding.dismissed = True
-    finding.dismissed_reason = (body.get("reason") or "").strip()
+    finding.dismissed_reason = reason
     finding.save()
-    return JsonResponse({"id": finding.pk, "dismissed": finding.dismissed})
+    if request.content_type == "application/json":
+        return JsonResponse({"id": finding.pk, "dismissed": finding.dismissed})
+    return redirect("discovery-scan-detail-html", pk=finding.scan.pk)
 
 
 # ---------------------------------------------------------------------------
@@ -387,22 +393,28 @@ def removal_request_create(request):
 
 @login_required
 def removal_request_detail(request, pk):
-    req = get_object_or_404(RemovalRequest, pk=pk, profile__owner=request.user)
+    removal_request = get_object_or_404(
+        RemovalRequest, pk=pk, profile__owner=request.user
+    )
     return render(
-        request, "core/removal_request_detail.html", {"request": req}
+        request,
+        "core/removal_request_detail.html",
+        {"req": removal_request},
     )
 
 
 @login_required
 def removal_request_authorize(request, pk):
-    req = get_object_or_404(RemovalRequest, pk=pk, profile__owner=request.user)
+    removal_request = get_object_or_404(
+        RemovalRequest, pk=pk, profile__owner=request.user
+    )
     if request.method == "POST":
         if request.POST.get("confirm") == "yes":
-            transition(req, "APPROVED", actor=request.user, now=timezone.now())
-            return redirect("removal-request-detail", pk=req.pk)
-        return redirect("removal-request-detail", pk=req.pk)
+            transition(removal_request, "APPROVED", actor=request.user, now=timezone.now())
+            return redirect("removal-request-detail", pk=removal_request.pk)
+        return redirect("removal-request-detail", pk=removal_request.pk)
     return render(
-        request, "core/removal_request_authorize.html", {"request": req}
+        request, "core/removal_request_authorize.html", {"req": removal_request}
     )
 
 

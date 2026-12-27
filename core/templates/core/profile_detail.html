@@ -2,85 +2,84 @@
 
 {% block content %}
   <div class="card max-w-2xl mx-auto">
-    <div class="flex justify-between items-start mb-4">
+    <div class="flex justify-between items-baseline mb-5">
       <div>
-        <h2 class="text-lg font-semibold">{{ profile.label }}</h2>
-        <div class="text-sm text-slate-500">Created {{ profile.created_at|date:"M d, Y" }}</div>
+        <h2 class="font-semibold text-ink">{{ profile.label }}</h2>
+        <div class="text-sm text-muted">Created {{ profile.created_at|date:"M d, Y" }}</div>
       </div>
       <div class="flex gap-2">
         <a href="{% url 'profile-update' profile.pk %}" class="btn btn-ghost btn-sm">Edit</a>
-        <a href="{% url 'profile-delete' profile.pk %}" class="btn btn-ghost btn-sm" style="color: var(--color-red-600);">Delete</a>
+        <a href="{% url 'profile-delete' profile.pk %}" class="btn btn-ghost btn-sm text-bad">Delete</a>
         <a href="{% url 'profile-list' %}" class="btn btn-ghost btn-sm">Back to list</a>
       </div>
     </div>
 
-    <div class="border-t pt-3">
-      <h3 class="font-semibold text-slate-700 mb-3">Stored identity data</h3>
-      <p class="text-sm text-slate-600 mb-3">
-        Your identity profile is encrypted at rest. Only field names are shown below;
-        values are encrypted and never displayed in plaintext.
+    <div class="card p-4 mb-6 border">
+      <h3 class="font-semibold text-ink mb-3">Stored identity data</h3>
+      <p class="text-sm text-muted mb-4">
+        Your identity profile is encrypted at rest. Only field names are shown
+        below; values are encrypted and never displayed in plaintext.
       </p>
-      <div class="space-y-2">
+      <div class="space-y-3">
         {% if payload %}
           {% if payload.legal_name %}
-            <div class="flex justify-between py-1">
-              <span class="text-slate-600 text-sm">Legal name</span>
-              <span class="font-medium">••••••••</span>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-sm text-muted">Legal name</span>
+              <span class="text-xs font-mono text-muted">••••••••</span>
             </div>
           {% endif %}
           {% if payload.aliases %}
-            <div class="flex justify-between py-1">
-              <span class="text-slate-600 text-sm">Aliases</span>
-              <span class="font-medium">••••••••</span>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-sm text-muted">Aliases</span>
+              <span class="text-xs font-mono text-muted">••••••••</span>
             </div>
           {% endif %}
           {% if payload.emails %}
-            <div class="flex justify-between py-1">
-              <span class="text-slate-600 text-sm">Email addresses</span>
-              <span class="font-medium">{{ payload.emails|length }} stored</span>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-sm text-muted">Email addresses</span>
+              <span class="text-xs font-medium text-ink">{{ payload.emails|length }} stored</span>
             </div>
           {% endif %}
           {% if payload.phones %}
-            <div class="flex justify-between py-1">
-              <span class="text-slate-600 text-sm">Phone numbers</span>
-              <span class="font-medium">{{ payload.phones|length }} stored</span>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-sm text-muted">Phone numbers</span>
+              <span class="text-xs font-medium text-ink">{{ payload.phones|length }} stored</span>
             </div>
           {% endif %}
           {% if payload.addresses %}
-            <div class="flex justify-between py-1">
-              <span class="text-slate-600 text-sm">Addresses</span>
-              <span class="font-medium">{{ payload.addresses|length }} stored</span>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-sm text-muted">Addresses</span>
+              <span class="text-xs font-medium text-ink">{{ payload.addresses|length }} stored</span>
             </div>
           {% endif %}
           {% if payload.date_of_birth %}
-            <div class="flex justify-between py-1">
-              <span class="text-slate-600 text-sm">Date of birth</span>
-              <span class="font-medium">••••••••</span>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-sm text-muted">Date of birth</span>
+              <span class="text-xs font-mono text-muted">••••••••</span>
             </div>
           {% endif %}
-          {% if not payload %}
-            <p class="text-sm text-slate-500">No identity data stored yet.</p>
-          {% endif %}
+        {% else %}
+          <p class="text-sm text-muted">No identity data stored yet.</p>
         {% endif %}
       </div>
     </div>
 
     <div class="mt-6">
-      <h3 class="font-semibold text-slate-700 mb-3">Removal requests</h3>
+      <h3 class="font-semibold text-ink mb-3">Removal requests</h3>
       {% if profile.removal_requests.exists %}
         <div class="space-y-2">
           {% for req in profile.removal_requests.all %}
-            <div class="flex justify-between items-center py-2 border-b border-slate-100 last:border-0">
+            <div class="flex justify-between items-center py-2 border-b border-base-100 last:border-0">
               <div>
-                <span class="font-medium">{{ req.broker.name }}</span>
-                <span class="text-xs text-slate-500 ml-2">{{ req.broker.slug }}</span>
+                <span class="font-medium text-ink">{{ req.broker.name }}</span>
+                <span class="text-xs text-muted ml-2">{{ req.broker.slug }}</span>
               </div>
               <span class="status-badge status-{{ req.state|lower }}">{{ req.state|title }}</span>
             </div>
           {% endfor %}
         </div>
       {% else %}
-        <p class="text-sm text-slate-500">No removal requests for this identity yet.</p>
+        <p class="text-sm text-muted">No removal requests for this identity yet.</p>
       {% endif %}
     </div>
   </div>

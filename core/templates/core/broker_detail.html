@@ -1,51 +1,75 @@
 {% extends "core/base.html" %}
 {% block title %}{{ broker.name }} — Unveil{% endblock %}
 {% block content %}
-<h1>{{ broker.name }}</h1>
-<p class="text-muted">{{ broker.get_category_display }}
-{% if broker.regions %}· Regions: {{ broker.regions|join:", " }}{% endif %}
-{% if broker.parent_company %}· Parent: {{ broker.parent_company }}{% endif %}</p>
-
-<div class="card">
-  <h2>Removal</h2>
-  {% if opt_out_url_safe %}<p>Opt-out page: <a href="{{ opt_out_url_safe }}">{{ opt_out_url_safe }}</a></p>{% endif %}
-  {% if broker.privacy_email %}<p>Privacy contact: {{ broker.privacy_email }}</p>{% endif %}
-  {% if broker.submission_channels %}
-  <p>
-    Channels:
-    {% for ch in broker.submission_channels %}
-      {{ ch.channel }}{% if ch.value %} ({{ ch.value }}){% endif %}
-      {% if not forloop.last %}, {% endif %}
-    {% endfor %}
+  <h1 class="font-semibold text-ink mb-2">{{ broker.name }}</h1>
+  <p class="text-muted mb-5">
+    {{ broker.get_category_display }}
+    {% if broker.regions %} &middot; Regions: {{ broker.regions|join:", " }}{% endif %}
+    {% if broker.parent_company %} &middot; Parent: {{ broker.parent_company }}{% endif %}
   </p>
-  {% else %}
-  <p>Channels: not documented yet</p>
-  {% endif %}
-  {% if broker.requires_identity_document %}
-  <p><strong>Asks for identity documents</strong> — excluded from automated
-     requests by default; you decide case by case.</p>
-  {% endif %}
-  {% if broker.verification_notes %}<p>{{ broker.verification_notes }}</p>{% endif %}
-</div>
 
-{% if broker.facts.all %}
-<div class="card">
-  <h2>Record provenance</h2>
-  <ul>
-    {% for fact in broker.facts.all %}
-    <li><strong>{{ fact.field_name }}</strong> — {{ fact.basis }}: {{ fact.summary }}
-    {% if fact.safe_source_url %}· <a href="{{ fact.safe_source_url }}">{{ fact.safe_source_url }}</a>{% endif %}
-    {% if fact.checked_at %}· checked {{ fact.checked_at }}{% endif %}</li>
-    {% endfor %}
-  </ul>
-  <p class="text-muted">Basis: verified = checked against a primary source;
-     sourced = taken from the cited source; inferred = reasoned, not stated;
-     unknown = not established.</p>
-</div>
-{% endif %}
+  <div class="card p-4 mb-5 border">
+    <h3 class="font-semibold text-ink mb-3">Removal</h3>
+    {% if opt_out_url_safe %}
+      <div class="flex justify-between items-start mb-3">
+        <span class="text-sm text-muted">Opt-out page</span>
+        <span class="text-sm text-muted"><a href="{{ opt_out_url_safe }}" class="text-accent">{{ opt_out_url_safe }}</a></span>
+      </div>
+    {% endif %}
+    {% if broker.privacy_email %}
+      <div class="flex justify-between items-start mb-3">
+        <span class="text-sm text-muted">Privacy contact</span>
+        <span class="text-sm text-muted">{{ broker.privacy_email }}</span>
+      </div>
+    {% endif %}
+    {% if broker.submission_channels %}
+      <div class="mb-3">
+        <span class="text-sm text-muted block mb-1">Channels</span>
+        {% for ch in broker.submission_channels %}
+          <span class="text-sm text-muted">{{ ch.channel }}{% if ch.value %} ({{ ch.value }}){% endif %}{% if not forloop.last %}, {% endif %}</span>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-sm text-muted mb-3">Channels: not documented yet</p>
+    {% endif %}
+    {% if broker.requires_identity_document %}
+      <div class="alert alert-warning mb-0">
+        <strong>Asks for identity documents</strong> — excluded from automated requests by default; you decide case by case.
+      </div>
+    {% endif %}
+    {% if broker.verification_notes %}
+      <p class="text-sm text-muted">{{ broker.verification_notes }}</p>
+    {% endif %}
+  </div>
 
-<p class="text-muted">Registry record source:
-{% if source_url_safe %}<a href="{{ source_url_safe }}">{{ source_url_safe }}</a>{% endif %}
-{% if broker.source_license %}({{ broker.source_license }}){% endif %}
-{% if broker.last_verified_at %}· Last verified {{ broker.last_verified_at }}{% endif %}</p>
+  {% if broker.facts.all %}
+    <div class="card p-4 mb-5 border">
+      <h3 class="font-semibold text-ink mb-3">Record provenance</h3>
+      <ul class="list space-y-3">
+        {% for fact in broker.facts.all %}
+          <li class="list-item">
+            <div class="font-medium text-ink">{{ fact.field_name }}</div>
+            <div class="text-sm text-muted">{{ fact.basis }}: {{ fact.summary }}</div>
+            {% if fact.safe_source_url %}
+              <div class="text-xs text-muted mt-1"><a href="{{ fact.safe_source_url }}" class="text-accent">{{ fact.safe_source_url }}</a></div>
+            {% endif %}
+            {% if fact.checked_at %}
+              <div class="text-xs text-muted mt-1">checked {{ fact.checked_at }}</div>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="text-xs text-muted mt-3">
+        Basis: verified = checked against a primary source; sourced = taken from
+        the cited source; inferred = reasoned, not stated; unknown = not established.
+      </p>
+    </div>
+  {% endif %}
+
+  <p class="text-xs text-muted">
+    Registry record source:
+    {% if source_url_safe %}<a href="{{ source_url_safe }}" class="text-accent">{{ source_url_safe }}</a>{% endif %}
+    {% if broker.source_license %} ({{ broker.source_license }}){% endif %}
+    {% if broker.last_verified_at %} &middot; Last verified {{ broker.last_verified_at }}{% endif %}
+  </p>
 {% endblock %}

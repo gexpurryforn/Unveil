@@ -84,8 +84,12 @@ M4d website (done 2026-12-27, branch `m4d-website`): server-rendered UI
 on the existing backend — landing page, dashboard, identity-profile
 CRUD (redacted detail), HTML discovery scans with confidence-tiered
 findings + dismissal, removal requests (create/detail/authorize),
-account settings, and branded auth/password templates. No new
-framework; every control is owner-scoped and CSRF-protected.
+account settings, and branded auth/password templates.
+
+M4e product QA & visual refinement (done 2026-12-27): unslop design
+pass across all pages, profile list shows field counts not plaintext
+values, `safe_url` link guard, fixed removal-request detail context
+bug, plus 18 end-to-end journey tests. Full suite 182 tests passing.
 
 ## M5 — Assisted web forms
 

@@ -1,22 +1,53 @@
 {% extends "core/base.html" %}
 {% block title %}Dashboard — Unveil{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
-<p>{{ profiles_count }} identit{{ profiles_count|pluralize:"y,ies" }} ·
-   {{ exposures_count }} exposure{{ exposures_count|pluralize }} ·
-   {{ requests_total }} removal request{{ requests_total|pluralize }}</p>
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="card p-5">
+      <div class="text-sm text-muted mb-2">Identity profiles</div>
+      <div class="text-2xl font-semibold text-ink">{{ profiles_count }}</div>
+    </div>
+    <div class="card p-5">
+      <div class="text-sm text-muted mb-2">Exposures found</div>
+      <div class="text-2xl font-semibold text-ink">{{ exposures_count }}</div>
+    </div>
+    <div class="card p-5">
+      <div class="text-sm text-muted mb-2">Removal requests</div>
+      <div class="text-2xl font-semibold text-ink">{{ requests_total }}</div>
+    </div>
+  </div>
 
-<div class="card">
-  <h2>Removal requests by state</h2>
-  <table class="table">
-    <tr><th>State</th><th>Count</th></tr>
-    {% for state, count in state_counts.items %}
-    <tr><td>{{ state }}</td><td>{{ count }}</td></tr>
-    {% endfor %}
-  </table>
-  <p class="text-muted">“Broker claims removed” is the broker’s word;
-     “Verified removed” requires an independent re-check.</p>
-</div>
+  <div class="card">
+    <div class="flex justify-between items-baseline mb-4">
+      <h2 class="font-semibold text-ink">Removal requests by state</h2>
+    </div>
+    <table class="table">
+      <thead>
+        <tr><th>State</th><th class="text-right">Count</th></tr>
+      </thead>
+      <tbody>
+        {% for state, count in state_counts.items %}
+        <tr>
+          <td>{{ state|title }}</td>
+          <td class="text-right font-medium">{{ count }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="text-muted mt-3">“Broker claims removed” is the broker’s word; “Verified removed” requires an independent re-check.</p>
+  </div>
 
-<p><a href="{% url 'broker-list' %}" class="btn btn-secondary btn-sm">Browse the broker directory</a></p>
+  <div class="mt-6">
+    <h2 class="font-semibold text-ink mb-3">What to do next</h2>
+    <div class="flex flex-col sm:flex-row gap-3">
+      {% if not profiles_count %}
+        <a href="{% url 'profile-create' %}" class="btn btn-primary flex-1 sm:flex-auto">Create an identity profile</a>
+      {% elif not exposures_count %}
+        <a href="{% url 'discovery-scan-form' %}" class="btn btn-primary flex-1 sm:flex-auto">Start a discovery scan</a>
+      {% else %}
+        <a href="{% url 'discovery-scan-form' %}" class="btn btn-primary flex-1 sm:flex-auto">Run a new scan</a>
+        <a href="{% url 'removal-request-list' %}" class="btn btn-secondary flex-1 sm:flex-auto">Review removal requests</a>
+      {% endif %}
+    </div>
+    <p class="text-sm text-muted mt-4"><a href="{% url 'broker-list' %}" class="text-accent">Browse the broker directory &rarr;</a></p>
+  </div>
 {% endblock %}

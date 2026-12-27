@@ -2,15 +2,15 @@
 
 {% block content %}
   <div class="card max-w-2xl mx-auto">
-    <h2 class="text-lg font-semibold mb-4">Delete identity profile</h2>
-    <div class="card p-4 mb-4">
-      <p><strong>This permanently deletes the identity profile "{{ profile.label }}"</strong> and all
-      associated data. Removal requests linked to this profile will be withdrawn. This cannot be undone.</p>
-    </div>
+    <h2 class="font-semibold text-ink mb-4">Delete identity profile</h2>
+    <p class="text-muted mb-5">
+      <strong>This permanently deletes the identity profile "{{ profile.label }}"</strong> and all
+      associated data. Removal requests linked to this profile will be withdrawn. This cannot be undone.
+    </p>
     <form method="post">
       {% csrf_token %}
       <button type="submit" class="btn btn-danger">Delete identity profile</button>
-      <a href="{% url 'profile-detail' profile.pk %}" class="btn btn-ghost btn-sm ml-2">Cancel</a>
+      <a href="{% url 'profile-detail' profile.pk %}" class="btn btn-ghost btn-sm ml-3">Cancel</a>
     </form>
   </div>
 {% endblock %}

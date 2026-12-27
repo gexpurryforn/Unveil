@@ -16,6 +16,15 @@ All notable changes are documented here. Format follows
   login/signup/password-reset/password-change templates. `core` is
   ordered first in `INSTALLED_APPS` so project registration templates
   override Django admin's. Still pre-release; not production ready.
+- M4e product QA & visual refinement: unslop design pass across all
+  pages (quiet neutral ramp, single teal accent, 4px spacing,
+  sentence-case copy, no emoji, nested radii, focus rings), landing
+  hero as a scene, profile list now shows field counts not plaintext
+  values, `safe_url` template filter for finding/opt-out links, fixed
+  removal-request detail context-key bug (broker/profile data now
+  renders), 18 end-to-end journey tests. Full suite: 182 tests
+  passing; `manage.py check` clean. Still pre-release; not production
+  ready.
 - M4 discovery architecture: `DiscoveryScan`/`DiscoveryFinding` models
   with provenance + confidence tiers (verified/corroborated/unverified/
   sourced), identifier value encrypted at rest (AES-GCM, user-bound
