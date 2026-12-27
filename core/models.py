@@ -488,3 +488,203 @@ class SubmissionAttempt(models.Model):
 
     def __str__(self):
         return f"attempt #{self.pk} {self.channel} [{self.state}]"
+
+
+class ScheduledJob(models.Model):
+    """One persistent, idempotent job for the tick-loop scheduler.
+
+    Jobs are claimed with a single atomic conditional UPDATE so multiple
+    tick processes never execute the same job twice. Payload holds IDs and
+    enum keys only — never identity data or free text.
+    """
+
+    JOB_TYPE_CHOICES = [
+        ("discovery_run", "Discovery run"),
+        ("discovery_recheck", "Discovery re-check"),
+        ("submission_send", "Submission send"),
+        ("email_poll", "Email poll"),
+        ("deadline_followup", "Deadline follow-up"),
+        ("verification_check", "Verification check"),
+    ]
+
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("running", "Running"),
+        ("done", "Done"),
+        ("failed", "Failed"),
+        ("expired", "Expired"),
+        ("cancelled", "Cancelled"),
+    ]
+
+    class Status:
+        PENDING = "pending"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+        EXPIRED = "expired"
+        CANCELLED = "cancelled"
+
+    job_type = models.CharField(max_length=32, choices=JOB_TYPE_CHOICES)
+    payload = models.JSONField(default=dict)
+    dedupe_key = models.CharField(max_length=200, unique=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="scheduled_jobs",
+        help_text="NULL for system jobs; cascades on account deletion.",
+    )
+    run_at = models.DateTimeField()
+    expires_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default=Status.PENDING
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    max_attempts = models.PositiveIntegerField(default=5)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    locked_by = models.CharField(max_length=64, blank=True, default="")
+    last_error = models.CharField(max_length=500, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    objects = models.Manager()  # replaced below by ScheduledJobManager
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["status", "run_at"], name="sched_status_run_idx"),
+            models.Index(fields=["job_type", "status"], name="sched_type_status_idx"),
+        ]
+
+    def __str__(self):
+        return f"job #{self.pk} {self.job_type} [{self.status}]"
+
+    @classmethod
+    def claim_jobs(cls, worker_id, batch=25, lease_minutes=15, job_type=None):
+        return cls.objects.claim_jobs(worker_id, batch, lease_minutes, job_type)
+
+    @classmethod
+    def complete_job(cls, job_id, outcome=None):
+        cls.objects.complete_job(job_id, outcome)
+
+    @classmethod
+    def fail_job(cls, job_id, error_class, message_redacted):
+        cls.objects.fail_job(job_id, error_class, message_redacted)
+
+    @classmethod
+    def release_job(cls, job_id):
+        cls.objects.release_job(job_id)
+
+
+class ScheduledJobManager(models.Manager):
+    def create_dedupe(
+        self,
+        job_type,
+        payload,
+        dedupe_key,
+        run_at,
+        expires_at=None,
+        owner=None,
+        max_attempts=5,
+    ):
+        """Idempotent enqueue: returns True if a new job was created."""
+        obj, created = self.get_or_create(
+            dedupe_key=dedupe_key,
+            defaults={
+                "job_type": job_type,
+                "payload": payload,
+                "run_at": run_at,
+                "expires_at": expires_at,
+                "owner": owner,
+                "max_attempts": max_attempts,
+                "status": ScheduledJob.Status.PENDING,
+            },
+        )
+        return created
+
+    def claim_jobs(self, worker_id, batch=25, lease_minutes=15, job_type=None):
+        """Atomically claim due pending jobs. Returns the claimed job rows.
+
+        Exactly one worker can claim a given job: the conditional UPDATE
+        only touches rows still PENDING with no recent lease. Portable
+        across SQLite (single-writer lock) and PostgreSQL (row locks).
+        """
+        from django.db.models import F, Q
+
+        now = timezone.now()
+        lease_cutoff = now - timezone.timedelta(minutes=lease_minutes)
+        qs = self.filter(
+            run_at__lte=now,
+        ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).filter(
+            Q(status=ScheduledJob.Status.PENDING)
+            | Q(
+                status=ScheduledJob.Status.RUNNING,
+                locked_at__lt=lease_cutoff,
+            )
+        )
+        if job_type:
+            qs = qs.filter(job_type=job_type)
+        qs = qs.order_by("run_at")[:batch]
+        ids = list(qs.values_list("id", flat=True))
+        if not ids:
+            return []
+        updated = self.filter(
+            id__in=ids
+        ).filter(
+            Q(status=ScheduledJob.Status.PENDING)
+            | Q(
+                status=ScheduledJob.Status.RUNNING,
+                locked_at__lt=lease_cutoff,
+            )
+        ).update(
+            status=ScheduledJob.Status.RUNNING,
+            locked_at=now,
+            locked_by=worker_id,
+            attempts=F("attempts") + 1,
+        )
+        if updated == 0:
+            return []
+        return list(
+            self.filter(
+                id__in=ids,
+                status=ScheduledJob.Status.RUNNING,
+                locked_by=worker_id,
+            )
+        )
+
+    def complete_job(self, job_id, outcome=None):
+        self.filter(pk=job_id, status=ScheduledJob.Status.RUNNING).update(
+            status=ScheduledJob.Status.DONE, finished_at=timezone.now()
+        )
+
+    def fail_job(self, job_id, error_class, message_redacted):
+        job = self.filter(pk=job_id, status=ScheduledJob.Status.RUNNING).first()
+        if not job:
+            return
+        job.attempts += 1
+        job.last_error = f"{error_class}: {message_redacted}"[:500]
+        if job.attempts >= job.max_attempts:
+            job.status = ScheduledJob.Status.FAILED
+            job.finished_at = timezone.now()
+        else:
+            job.status = ScheduledJob.Status.PENDING
+            job.locked_at = None
+            job.locked_by = ""
+            from django.utils import timezone as _tz
+
+            backoff_seconds = min(2 ** job.attempts * 10, 3600)
+            job.run_at = _tz.now() + timezone.timedelta(seconds=backoff_seconds)
+        job.save()
+
+    def release_job(self, job_id):
+        self.filter(pk=job_id, status=ScheduledJob.Status.RUNNING).update(
+            status=ScheduledJob.Status.PENDING,
+            locked_at=None,
+            locked_by="",
+        )
+
+
+ScheduledJob.objects = ScheduledJobManager()
+ScheduledJob.objects.model = ScheduledJob
