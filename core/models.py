@@ -733,7 +733,7 @@ class ScheduledJobManager(models.Manager):
             return
         job.attempts += 1
         job.last_error = f"{error_class}: {message_redacted}"[:500]
-        if error_class == "permanent" or job.attempts >= job.max_attempts:
+        if error_class in ("permanent", "ambiguous") or job.attempts >= job.max_attempts:
             job.status = ScheduledJob.Status.FAILED
             job.finished_at = timezone.now()
         else:
