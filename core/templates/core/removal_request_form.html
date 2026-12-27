@@ -1,0 +1,52 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <div class="card max-w-lg mx-auto">
+    <h2 class="text-lg font-semibold mb-4">New removal request</h2>
+    <p class="text-sm text-slate-600 mb-4">
+      Submit a removal request to a data broker. The request will be created as a
+      draft&mdash;you must explicitly approve it before anything is sent.
+    </p>
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-group">
+        <label for="id_profile" class="form-label">Identity profile</label>
+        <select name="profile" id="id_profile" class="form-input" required>
+          {% for profile in profiles %}
+            <option value="{{ profile.pk }}">{{ profile.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="id_broker" class="form-label">Broker</label>
+        <select name="broker" id="id_broker" class="form-input" required>
+          {% for broker in brokers %}
+            <option value="{{ broker.pk }}">{{ broker.name }} ({{ broker.slug }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="id_jurisdiction" class="form-label">Jurisdiction</label>
+        <select name="jurisdiction" id="id_jurisdiction" class="form-input" required>
+          {% for jurisdiction in jurisdictions %}
+            <option value="{{ jurisdiction.pk }}">{{ jurisdiction.code }} &mdash; {{ jurisdiction.law_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Channel</label>
+        <div class="form-input">
+          <label style="display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+            <input type="radio" name="channel" value="email" checked> Email
+          </label>
+        </div>
+        <p class="text-muted text-xs mt-1">Only email removal is available in this release.</p>
+      </div>
+      <div class="mt-4">
+        <button type="submit" class="btn btn-primary">Create draft request</button>
+        <a href="{% url 'removal-request-list' %}" class="btn btn-ghost btn-sm ml-2">Cancel</a>
+      </div>
+    </form>
+  </div>
+{% endblock %}

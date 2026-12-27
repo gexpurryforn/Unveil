@@ -1,9 +1,11 @@
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.urls import reverse
 
 from core.models import (
     Broker,
     BrokerFact,
+    DiscoveryScan,
     IdentityProfile,
     Jurisdiction,
     RemovalRequest,
@@ -17,7 +19,7 @@ class HealthAndAccessTests(TestCase):
         self.assertEqual(response.content, b"ok")
 
     def test_dashboard_requires_login(self):
-        response = self.client.get("/")
+        response = self.client.get(reverse("dashboard"))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/accounts/login/", response.url)
 
@@ -47,7 +49,7 @@ class DashboardAndBrokerTests(TestCase):
 
     def test_dashboard_counts_only_own_requests(self):
         self.client.force_login(self.user)
-        response = self.client.get("/")
+        response = self.client.get(reverse("dashboard"))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["state_counts"]["DRAFT"], 1)
         self.assertEqual(response.context["state_counts"]["SENT"], 0)
@@ -198,3 +200,192 @@ class BrokerFactDetailTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Listed on the example registry page.")
         self.assertContains(response, "sourced")
+
+
+class LandingPageTests(TestCase):
+    def test_landing_page_public(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Unveil")
+        self.assertContains(response, "personal data")
+        self.assertContains(response, "Create your account")
+
+
+class ProfileCRUDTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("profile-user", password="x")
+        self.client.force_login(self.user)
+
+    def test_profile_list_empty(self):
+        response = self.client.get("/profiles/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "No identities")
+
+    def test_profile_create_and_detail(self):
+        self.client.post(
+            "/profiles/create/",
+            {
+                "label": "Main identity",
+                "legal_name": "Synthetic Person",
+                "emails": "synthetic@example.invalid",
+                "phones": "+1-555-0100",
+                "addresses": "123 Synthetic Street",
+                "date_of_birth": "1990-01-15",
+            },
+        )
+        self.assertTrue(
+            IdentityProfile.objects.filter(owner=self.user, label="Main identity").exists()
+        )
+        profile = IdentityProfile.objects.get(owner=self.user, label="Main identity")
+        response = self.client.get(f"/profiles/{profile.pk}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Main identity")
+        # Payload is encrypted at rest - never plaintext
+        self.assertNotContains(response, "Synthetic Person")
+        self.assertNotContains(response, "synthetic@example.invalid")
+
+    def test_profile_owner_isolation(self):
+        other = User.objects.create_user("profile-other", password="x")
+        profile = IdentityProfile.objects.create(owner=other, label="Theirs")
+        self.client.force_login(self.user)
+        response = self.client.get(f"/profiles/{profile.pk}/")
+        self.assertEqual(response.status_code, 404)
+
+
+class DiscoveryViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("disc-user", password="x")
+        self.client.force_login(self.user)
+
+    def test_scan_form_requires_login(self):
+        self.client.logout()
+        response = self.client.get("/discovery/scan/")
+        self.assertEqual(response.status_code, 302)
+
+    def test_scan_form_renders(self):
+        response = self.client.get("/discovery/scan/new/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Start a discovery scan")
+        self.assertContains(response, "email")
+        self.assertContains(response, "phone")
+        self.assertContains(response, "username")
+        self.assertContains(response, "name")
+
+    def test_scan_create_redirects_to_detail(self):
+        response = self.client.post(
+            "/discovery/scan/create/",
+            {"identifier_type": "email", "identifier_value": "synthetic@example.invalid"},
+        )
+        self.assertEqual(response.status_code, 302)
+        scan = DiscoveryScan.objects.filter(user=self.user).first()
+        self.assertIsNotNone(scan)
+        self.assertEqual(response.url, f"/discovery/scan/{scan.pk}/view/")
+
+    def test_scan_detail_owner_scoped(self):
+        scan = DiscoveryScan.objects.create(
+            user=self.user,
+            identifier_type="email",
+            identifier_value_hash="hash-123",
+            status="completed",
+        )
+        response = self.client.get(f"/discovery/scan/{scan.pk}/view/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Discovery results")
+
+    def test_scan_detail_other_user_404(self):
+        other = User.objects.create_user("disc-other", password="x")
+        scan = DiscoveryScan.objects.create(
+            user=other,
+            identifier_type="email",
+            identifier_value_hash="hash-other",
+            status="completed",
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(f"/discovery/scan/{scan.pk}/")
+        self.assertEqual(response.status_code, 404)
+
+
+class RemovalRequestTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("removal-user", password="x")
+        self.client.force_login(self.user)
+        self.profile = IdentityProfile.objects.create(
+            owner=self.user, label="Main"
+        )
+        self.profile.set_payload({"legal_name": "Synthetic Person"})
+        self.profile.save()
+        self.broker = Broker.objects.create(
+            slug="example-broker",
+            name="Example Broker (fictional)",
+            submission_channels=[
+                {"channel": "email", "value": "privacy@example.invalid", "basis": "sourced"}
+            ],
+        )
+        self.jurisdiction = Jurisdiction.objects.create(
+            code="EU", name="European Union", law_name="GDPR", deadline_days=30
+        )
+
+    def test_removal_request_list_empty(self):
+        response = self.client.get("/removal-requests/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "No removal requests")
+
+    def test_removal_request_create(self):
+        response = self.client.post(
+            "/removal-requests/create/",
+            {
+                "profile": self.profile.pk,
+                "broker": self.broker.pk,
+                "jurisdiction": self.jurisdiction.pk,
+                "channel": "email",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        req = RemovalRequest.objects.filter(profile=self.profile).first()
+        self.assertIsNotNone(req)
+        self.assertEqual(req.state, "DRAFT")
+
+    def test_removal_request_detail_owner_isolation(self):
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.jurisdiction,
+            state="DRAFT",
+        )
+        other = User.objects.create_user("removal-other", password="x")
+        self.client.force_login(other)
+        response = self.client.get(f"/removal-requests/{req.pk}/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_removal_request_authorize_transitions_to_approved(self):
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.jurisdiction,
+            state="DRAFT",
+        )
+        response = self.client.post(
+            f"/removal-requests/{req.pk}/authorize/",
+            {"confirm": "yes"},
+        )
+        self.assertEqual(response.status_code, 302)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+        self.assertEqual(req.approved_by, self.user)
+
+
+class SettingsViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("settings-user", password="x")
+        self.client.force_login(self.user)
+
+    def test_settings_requires_login(self):
+        self.client.logout()
+        response = self.client.get("/settings/")
+        self.assertEqual(response.status_code, 302)
+
+    def test_settings_renders(self):
+        response = self.client.get("/settings/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Account settings")
+        self.assertContains(response, self.user.username)

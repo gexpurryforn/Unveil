@@ -1,0 +1,54 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <div class="card max-w-3xl mx-auto">
+    <div class="flex justify-between items-start mb-4">
+      <div>
+        <h2 class="text-lg font-semibold">Removal requests</h2>
+        <p class="text-sm text-slate-600">Track your broker removal requests.</p>
+      </div>
+      <a href="{% url 'removal-request-create' %}" class="btn btn-primary btn-sm">New removal request</a>
+    </div>
+
+    {% if requests %}
+      <table class="table">
+        <thead>
+          <tr>
+            <th class="w-1/4">Broker</th>
+            <th class="w-1/6">Profile</th>
+            <th class="w-1/6">State</th>
+            <th class="w-1/6">Deadline</th>
+            <th class="w-1/6">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in requests %}
+            <tr>
+              <td>
+                <div class="font-medium">{{ req.broker.name }}</div>
+                <div class="text-xs text-slate-500">{{ req.broker.slug }}</div>
+              </td>
+              <td>{{ req.profile.label }}</td>
+              <td>
+                <span class="status-badge status-{{ req.state|lower }}">{{ req.state|title }}</span>
+              </td>
+              <td class="text-sm text-slate-600">
+                {% if req.deadline_at %}{{ req.deadline_at|date:"M d, Y" }}{% else %}&mdash;{% endif %}
+              </td>
+              <td>
+                <a href="{% url 'removal-request-detail' req.pk %}" class="btn btn-ghost btn-sm">View</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <div class="empty-state py-8">
+        <div class="empty-icon">&#128640;</div>
+        <h3 class="font-semibold">No removal requests yet</h3>
+        <p class="text-sm text-slate-500">Create your first removal request to start removing your data from brokers.</p>
+        <a href="{% url 'removal-request-create' %}" class="btn btn-primary btn-sm">Create removal request</a>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

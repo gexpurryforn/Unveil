@@ -8,6 +8,14 @@ All notable changes are documented here. Format follows
 
 ### Added
 
+- M4d website: server-rendered UI over the existing backend — design
+  system CSS, public landing page, dashboard, identity-profile CRUD
+  (redacted detail, never plaintext payload), HTML discovery scans
+  (confidence-tiered findings, dismiss), removal requests
+  (list/create/detail/authorize), account settings, and branded
+  login/signup/password-reset/password-change templates. `core` is
+  ordered first in `INSTALLED_APPS` so project registration templates
+  override Django admin's. Still pre-release; not production ready.
 - M4 discovery architecture: `DiscoveryScan`/`DiscoveryFinding` models
   with provenance + confidence tiers (verified/corroborated/unverified/
   sourced), identifier value encrypted at rest (AES-GCM, user-bound

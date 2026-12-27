@@ -1,0 +1,85 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <div class="card max-w-2xl mx-auto">
+    <div class="flex justify-between items-start mb-4">
+      <div>
+        <h2 class="text-lg font-semibold">Removal request</h2>
+        <div class="text-sm text-slate-500">{{ req.broker.name }} &middot; {{ req.profile.label }}</div>
+      </div>
+      <div class="flex gap-2">
+        <a href="{% url 'removal-request-list' %}" class="btn btn-ghost btn-sm">Back to list</a>
+      </div>
+    </div>
+
+    <div class="card p-4 mb-4">
+      <div class="flex justify-between items-start mb-2">
+        <span class="font-medium text-slate-700">Broker</span>
+        <span>{{ req.broker.name }}</span>
+      </div>
+      <div class="flex justify-between items-start mb-2">
+        <span class="font-medium text-slate-700">Profile</span>
+        <span>{{ req.profile.label }}</span>
+      </div>
+      <div class="flex justify-between items-start mb-2">
+        <span class="font-medium text-slate-700">Jurisdiction</span>
+        <span>{{ req.jurisdiction.code }} &mdash; {{ req.jurisdiction.law_name }}</span>
+      </div>
+      <div class="flex justify-between items-start mb-2">
+        <span class="font-medium text-slate-700">Channel</span>
+        <span>{{ req.channel|title }}</span>
+      </div>
+    </div>
+
+    <div class="card p-4 mb-4">
+      <h3 class="font-semibold text-slate-700 mb-3">Status</h3>
+      <div class="flex items-start gap-3">
+        <span class="status-badge status-{{ req.state|lower }}">{{ req.state|title }}</span>
+        <span class="text-sm text-slate-600 mt-0.5">
+          {% if req.deadline_at %}
+            Deadline: {{ req.deadline_at|date:"M d, Y" }}
+          {% else %}
+            No deadline set
+          {% endif %}
+        </span>
+      </div>
+      {% if req.next_action_at %}
+        <div class="text-sm text-slate-600 mt-2">
+          Next action: {{ req.next_action_at|date:"M d, Y" }}
+        </div>
+      {% endif %}
+    </div>
+
+    {% if req.evidence %}
+      <div class="card p-4 mb-4">
+        <h3 class="font-semibold text-slate-700 mb-3">Evidence</h3>
+        <div class="text-sm text-slate-700 whitespace-pre-wrap">{{ req.evidence }}</div>
+      </div>
+    {% endif %}
+
+    <div class="mt-4">
+      {% if req.state == "DRAFT" %}
+        <form method="post" action="{% url 'removal-request-authorize' req.pk %}" class="inline">
+          {% csrf_token %}
+          <p class="text-sm text-slate-600 mb-3">
+            This request is a draft. Nothing has been sent to the broker yet.
+            Approving it marks the request as authorized&mdash;the next step would
+            be sending the actual removal letter.
+          </p>
+          <button type="submit" class="btn btn-primary" onclick="return confirm('Approve this removal request? Once approved, the request will be queued for sending.')">
+            Approve removal request
+          </button>
+        </form>
+      {% elif req.state == "SENT" %}
+        <p class="text-sm text-slate-600">
+          This request has been sent to the broker. Awaiting their response.
+        </p>
+      {% elif req.state == "VERIFIED_REMOVED" %}
+        <p class="text-sm text-emerald-700">
+          <strong>Independently verified removed.</strong> This removal has been
+          confirmed through re-checking.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

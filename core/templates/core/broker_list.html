@@ -3,15 +3,15 @@
 {% block content %}
 <h1>Broker directory</h1>
 <form method="get">
-  <input type="text" name="q" value="{{ query }}" placeholder="Search brokers…" aria-label="Search brokers">
-  <button type="submit">Search</button>
+  <input type="text" name="q" value="{{ query }}" placeholder="Search brokers…" aria-label="Search brokers" class="form-input" style="display: inline-block; width: auto;">
+  <button type="submit" class="btn btn-primary btn-sm">Search</button>
 </form>
 {% if brokers %}
 <ul>
   {% for broker in brokers %}
   <li>
     <a href="{% url 'broker-detail' broker.slug %}">{{ broker.name }}</a>
-    <span class="muted">— {{ broker.get_category_display }}
+    <span class="text-muted">— {{ broker.get_category_display }}
     {% if broker.requires_identity_document %}· asks for identity documents{% endif %}</span>
   </li>
   {% endfor %}

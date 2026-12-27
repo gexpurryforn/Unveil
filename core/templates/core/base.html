@@ -1,48 +1,54 @@
+{% load static %}
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Unveil{% endblock %}</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; line-height: 1.5; }
-  header { border-bottom: 1px solid #8884; }
-  header .bar { max-width: 880px; margin: 0 auto; padding: .75rem 1rem; display: flex; gap: 1rem; align-items: baseline; }
-  header .brand { font-weight: 700; font-size: 1.15rem; text-decoration: none; color: inherit; }
-  header nav { display: flex; gap: 1rem; margin-left: auto; align-items: baseline; }
-  main { max-width: 880px; margin: 0 auto; padding: 1rem; }
-  .card { border: 1px solid #8884; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #8883; }
-  input[type="text"], input[type="password"] { padding: .4rem; max-width: 22rem; width: 100%; }
-  button { padding: .45rem 1rem; cursor: pointer; }
-  .muted { opacity: .75; }
-  form.inline { display: inline; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Unveil{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'core/css/style.css' %}">
 </head>
 <body>
-<header>
-  <div class="bar">
-    <a class="brand" href="{% url 'dashboard' %}">Unveil</a>
-    <nav>
-      {% if user.is_authenticated %}
-        <a href="{% url 'dashboard' %}">Dashboard</a>
-        <a href="{% url 'broker-list' %}">Brokers</a>
-        <a href="{% url 'account-delete' %}">Delete account</a>
-        <form class="inline" method="post" action="{% url 'logout' %}">
-          {% csrf_token %}
-          <button type="submit">Log out</button>
-        </form>
-      {% else %}
-        <a href="{% url 'login' %}">Log in</a>
-        <a href="{% url 'signup' %}">Sign up</a>
-      {% endif %}
-    </nav>
-  </div>
-</header>
-<main>
-{% block content %}{% endblock %}
-</main>
+  <header>
+    <div class="container bar">
+      <a class="brand" href="{% url 'dashboard' %}">Unveil</a>
+      <nav>
+        {% if user.is_authenticated %}
+          <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}font-semibold text-slate-900{% else %}text-slate-600{% endif %}">Dashboard</a>
+          <a href="{% url 'discovery-scan-list' %}" class="{% if request.resolver_match.url_name == 'discovery-scan-list' %}font-semibold text-slate-900{% else %}text-slate-600{% endif %}">Discover</a>
+          <a href="{% url 'broker-list' %}" class="{% if request.resolver_match.url_name == 'broker-list' %}font-semibold text-slate-900{% else %}text-slate-600{% endif %}">Brokers</a>
+          <a href="{% url 'profile-list' %}" class="{% if request.resolver_match.url_name == 'profile-list' %}font-semibold text-slate-900{% else %}text-slate-600{% endif %}">Identities</a>
+          <a href="{% url 'removal-request-list' %}" class="{% if request.resolver_match.url_name == 'removal-request-list' %}font-semibold text-slate-900{% else %}text-slate-600{% endif %}">Removals</a>
+          <form class="inline" method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-ghost btn-sm">Log out</button>
+          </form>
+        {% else %}
+          <a href="{% url 'login' %}" class="btn btn-ghost btn-sm">Log in</a>
+          <a href="{% url 'signup' %}" class="btn btn-primary btn-sm">Create account</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    {% if messages %}
+      {% for message in messages %}
+        <div class="alert alert-{{ message.tags }}">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="container">
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 2rem 0; color: var(--color-slate-500); font-size: 0.875rem;">
+      <div>Unveil &mdash; Free, open-source personal data removal</div>
+      <div style="display: flex; gap: 1rem;">
+        <a href="#" style="color: var(--color-slate-500); margin-left: 0.5rem;">GitHub</a>
+        <a href="#" style="color: var(--color-slate-500); margin-left: 0.5rem;">Docs</a>
+        <a href="#" style="color: var(--color-slate-500); margin-left: 0.5rem;">License</a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

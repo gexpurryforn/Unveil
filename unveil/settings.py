@@ -45,13 +45,14 @@ elif not ALLOWED_HOSTS:
     ALLOWED_HOSTS = ["*"]
 
 INSTALLED_APPS = [
+    # Project app first so its registration templates override the admin's.
+    "core",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    "core",
 ]
 
 MIDDLEWARE = [

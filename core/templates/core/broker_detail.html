@@ -2,7 +2,7 @@
 {% block title %}{{ broker.name }} — Unveil{% endblock %}
 {% block content %}
 <h1>{{ broker.name }}</h1>
-<p class="muted">{{ broker.get_category_display }}
+<p class="text-muted">{{ broker.get_category_display }}
 {% if broker.regions %}· Regions: {{ broker.regions|join:", " }}{% endif %}
 {% if broker.parent_company %}· Parent: {{ broker.parent_company }}{% endif %}</p>
 
@@ -38,13 +38,13 @@
     {% if fact.checked_at %}· checked {{ fact.checked_at }}{% endif %}</li>
     {% endfor %}
   </ul>
-  <p class="muted">Basis: verified = checked against a primary source;
+  <p class="text-muted">Basis: verified = checked against a primary source;
      sourced = taken from the cited source; inferred = reasoned, not stated;
      unknown = not established.</p>
 </div>
 {% endif %}
 
-<p class="muted">Registry record source:
+<p class="text-muted">Registry record source:
 {% if source_url_safe %}<a href="{{ source_url_safe }}">{{ source_url_safe }}</a>{% endif %}
 {% if broker.source_license %}({{ broker.source_license }}){% endif %}
 {% if broker.last_verified_at %}· Last verified {{ broker.last_verified_at }}{% endif %}</p>

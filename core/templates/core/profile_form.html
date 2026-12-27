@@ -1,0 +1,63 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <div class="card max-w-2xl mx-auto">
+    <h2 class="text-lg font-semibold mb-4">
+      {% if profile %}Edit identity{{ else }}Create identity profile{% endif %}
+    </h2>
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="form-group">
+        <label for="id_label" class="form-label">Profile label</label>
+        <input type="text" name="label" id="id_label"
+          value="{{ profile.label }}" placeholder="e.g. Main identity" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Legal name</label>
+        <input type="text" name="legal_name" id="id_legal_name"
+          value="{% if payload %}{{ payload.legal_name }}{% endif %}" placeholder="John Doe">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Other names / aliases</label>
+        <input type="text" name="aliases" id="id_aliases"
+          value="{% if payload %}{{ payload.aliases|join:", " }}{% endif %}" placeholder="J. Doe, Johnny Doe">
+        <p class="text-muted text-xs mt-1">Comma-separated list of aliases</p>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Email addresses</label>
+        <input type="text" name="emails" id="id_emails"
+          value="{% if payload %}{{ payload.emails|join:", " }}{% endif %}" placeholder="jane@example.com">
+        <p class="text-muted text-xs mt-1">Comma-separated list of email addresses</p>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Phone numbers</label>
+        <input type="text" name="phones" id="id_phones"
+          value="{% if payload %}{{ payload.phones|join:", " }}{% endif %}" placeholder="+1-555-0100">
+        <p class="text-muted text-xs mt-1">Comma-separated list of phone numbers</p>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Addresses</label>
+        <input type="text" name="addresses" id="id_addresses"
+          value="{% if payload %}{{ payload.addresses|join:", " }}{% endif %}" placeholder="123 Main St, Anytown, ST 12345">
+        <p class="text-muted text-xs mt-1">Comma-separated list of addresses</p>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Date of birth</label>
+        <input type="date" name="date_of_birth" id="id_date_of_birth"
+          value="{% if payload %}{{ payload.date_of_birth }}{% endif %}">
+      </div>
+
+      <div class="mt-4">
+        <button type="submit" class="btn btn-primary">Save identity</button>
+        <a href="{% url 'profile-list' %}" class="btn btn-ghost btn-sm ml-2">Cancel</a>
+      </div>
+    </form>
+  </div>
+{% endblock %}

@@ -10,13 +10,24 @@ from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from django.views.generic import CreateView
 
 from .audit import record_event
 from .discovery.engine import DiscoveryEngine
-from .lifecycle import STATES
-from .models import Broker, DiscoveryFinding, DiscoveryScan, Exposure, RemovalRequest, profiles_for
+from .lifecycle import STATES, transition
+from .models import (
+    Broker,
+    DiscoveryFinding,
+    DiscoveryScan,
+    Exposure,
+    IdentityProfile,
+    Jurisdiction,
+    RemovalRequest,
+    profiles_for,
+    requests_for,
+)
 
 
 def healthz(request):
@@ -116,28 +127,46 @@ def delete_account(request):
 
 
 @login_required
-@require_http_methods(["POST"])
 def scan_list(request):
-    try:
-        body = json.loads(request.body or "{}")
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "invalid JSON"}, status=400)
+    if request.method == "GET":
+        return render(request, "core/scan_form.html")
+    # Support both JSON API and HTML form submission
+    if request.content_type == "application/json":
+        try:
+            body = json.loads(request.body or "{}")
+        except json.JSONDecodeError:
+            return JsonResponse({"error": "invalid JSON"}, status=400)
+        is_json = True
+    else:
+        body = request.POST
+        is_json = False
     identifier_type = body.get("identifier_type", "").strip()
     identifier_value = body.get("identifier_value", "").strip()
     if not identifier_type or not identifier_value:
-        return JsonResponse({"error": "identifier_type and identifier_value required"}, status=400)
+        if is_json:
+            return JsonResponse(
+                {"error": "identifier_type and identifier_value required"},
+                status=400,
+            )
+        return render(
+            request,
+            "core/scan_form.html",
+            {"error": "Identifier type and value are required"},
+        )
     scan = DiscoveryEngine.run(request.user, identifier_type, identifier_value)
-    return JsonResponse(
-        {
-            "id": scan.pk,
-            "identifier_type": scan.identifier_type,
-            "status": scan.status,
-            "source_count": scan.source_count,
-            "finding_count": scan.finding_count,
-            "started_at": scan.started_at.isoformat(),
-        },
-        status=201,
-    )
+    if is_json:
+        return JsonResponse(
+            {
+                "id": scan.pk,
+                "identifier_type": scan.identifier_type,
+                "status": scan.status,
+                "source_count": scan.source_count,
+                "finding_count": scan.finding_count,
+                "started_at": scan.started_at.isoformat(),
+            },
+            status=201,
+        )
+    return redirect("discovery-scan-detail-html", pk=scan.pk)
 
 
 @login_required
@@ -186,3 +215,202 @@ def finding_dismiss(request, pk):
     finding.dismissed_reason = (body.get("reason") or "").strip()
     finding.save()
     return JsonResponse({"id": finding.pk, "dismissed": finding.dismissed})
+
+
+# ---------------------------------------------------------------------------
+# Public landing page
+# ---------------------------------------------------------------------------
+
+
+def landing_page(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    return render(request, "core/landing.html")
+
+
+# ---------------------------------------------------------------------------
+# Identity profiles
+# ---------------------------------------------------------------------------
+
+
+@login_required
+def profile_list(request):
+    profiles = profiles_for(request.user)
+    return render(request, "core/profile_list.html", {"profiles": profiles})
+
+
+@login_required
+def profile_create(request):
+    if request.method == "POST":
+        payload = {}
+        label = request.POST.get("label", "").strip()
+        for field in ("legal_name", "emails", "phones", "addresses", "date_of_birth"):
+            value = request.POST.get(field, "").strip()
+            if value:
+                if field in ("emails", "phones", "addresses"):
+                    payload[field] = [v.strip() for v in value.split(",") if v.strip()]
+                else:
+                    payload[field] = value
+        profile = IdentityProfile.objects.create(
+            owner=request.user, label=label or "Identity profile"
+        )
+        profile.set_payload(payload)
+        profile.save()
+        return redirect("profile-detail", pk=profile.pk)
+    return render(request, "core/profile_form.html")
+
+
+@login_required
+def profile_detail(request, pk):
+    profile = get_object_or_404(IdentityProfile, pk=pk, owner=request.user)
+    payload = profile.get_payload()
+    return render(
+        request, "core/profile_detail.html", {"profile": profile, "payload": payload}
+    )
+
+
+@login_required
+def profile_update(request, pk):
+    profile = get_object_or_404(IdentityProfile, pk=pk, owner=request.user)
+    if request.method == "POST":
+        payload = {}
+        label = request.POST.get("label", "").strip()
+        for field in ("legal_name", "emails", "phones", "addresses", "date_of_birth"):
+            value = request.POST.get(field, "").strip()
+            if value:
+                if field in ("emails", "phones", "addresses"):
+                    payload[field] = [v.strip() for v in value.split(",") if v.strip()]
+                else:
+                    payload[field] = value
+        profile.set_payload(payload)
+        profile.label = label or profile.label
+        profile.save()
+        return redirect("profile-detail", pk=profile.pk)
+    payload = profile.get_payload()
+    return render(
+        request, "core/profile_form.html", {"profile": profile, "payload": payload}
+    )
+
+
+@login_required
+def profile_delete(request, pk):
+    profile = get_object_or_404(IdentityProfile, pk=pk, owner=request.user)
+    if request.method == "POST":
+        profile.delete()
+        return redirect("profile-list")
+    return render(request, "core/profile_delete.html", {"profile": profile})
+
+
+# ---------------------------------------------------------------------------
+# Discovery scan views (HTML)
+# ---------------------------------------------------------------------------
+
+
+@login_required
+def scan_form(request):
+    return render(request, "core/scan_form.html")
+
+
+@login_required
+def scan_create(request):
+    if request.method != "POST":
+        return redirect("discovery-scan-form")
+    identifier_type = request.POST.get("identifier_type", "").strip()
+    identifier_value = request.POST.get("identifier_value", "").strip()
+    if not identifier_type or not identifier_value:
+        return render(
+            request,
+            "core/scan_form.html",
+            {"error": "Identifier type and value are required"},
+        )
+    scan = DiscoveryEngine.run(request.user, identifier_type, identifier_value)
+    return redirect("discovery-scan-detail-html", pk=scan.pk)
+
+
+@login_required
+def scan_detail_html(request, pk):
+    scan = get_object_or_404(DiscoveryScan, pk=pk, user=request.user)
+    findings = scan.findings.all().order_by("-found_at")
+    return render(
+        request,
+        "core/scan_detail.html",
+        {"scan": scan, "findings": findings},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Removal requests
+# ---------------------------------------------------------------------------
+
+
+@login_required
+def removal_request_list(request):
+    requests = (
+        requests_for(request.user)
+        .select_related("profile", "broker", "jurisdiction")
+        .order_by("-created_at")
+    )
+    return render(request, "core/removal_request_list.html", {"requests": requests})
+
+
+@login_required
+def removal_request_create(request):
+    if request.method == "POST":
+        profile = get_object_or_404(
+            IdentityProfile, pk=request.POST.get("profile"), owner=request.user
+        )
+        broker = get_object_or_404(Broker, pk=request.POST.get("broker"))
+        jurisdiction = get_object_or_404(
+            Jurisdiction, pk=request.POST.get("jurisdiction")
+        )
+        channel = request.POST.get("channel", "email")
+        req = RemovalRequest.objects.create(
+            profile=profile,
+            broker=broker,
+            jurisdiction=jurisdiction,
+            channel=channel,
+        )
+        return redirect("removal-request-detail", pk=req.pk)
+    profiles = profiles_for(request.user)
+    brokers = Broker.objects.filter(status="active").order_by("name")
+    jurisdictions = Jurisdiction.objects.all().order_by("code")
+    return render(
+        request,
+        "core/removal_request_form.html",
+        {
+            "profiles": profiles,
+            "brokers": brokers,
+            "jurisdictions": jurisdictions,
+        },
+    )
+
+
+@login_required
+def removal_request_detail(request, pk):
+    req = get_object_or_404(RemovalRequest, pk=pk, profile__owner=request.user)
+    return render(
+        request, "core/removal_request_detail.html", {"request": req}
+    )
+
+
+@login_required
+def removal_request_authorize(request, pk):
+    req = get_object_or_404(RemovalRequest, pk=pk, profile__owner=request.user)
+    if request.method == "POST":
+        if request.POST.get("confirm") == "yes":
+            transition(req, "APPROVED", actor=request.user, now=timezone.now())
+            return redirect("removal-request-detail", pk=req.pk)
+        return redirect("removal-request-detail", pk=req.pk)
+    return render(
+        request, "core/removal_request_authorize.html", {"request": req}
+    )
+
+
+# ---------------------------------------------------------------------------
+# Account settings
+# ---------------------------------------------------------------------------
+
+
+@login_required
+def settings(request):
+    return render(request, "core/settings.html", {"user": request.user})
