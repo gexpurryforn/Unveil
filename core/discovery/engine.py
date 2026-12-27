@@ -1,16 +1,17 @@
-"""Discovery engine (M4a).
+"""Discovery engine (M4a, extended M5).
 
 Runs broker/source adapters in parallel, deduplicates findings, and
 persists DiscoveryScan + DiscoveryFinding rows. All adapter logic is
 pure (input -> list[FindingDraft]); the engine handles persistence,
 deduplication, and status transitions.
 
-Privacy: identifier values are never stored plaintext — callers pass a
-salted hash as ``identifier_value``; adapters receive the raw value
-only for matching and must not log it.
+Privacy: identifier values are never stored plaintext — the encrypted
+value is bound to the owning user via AAD on DiscoveryScan, and plaintext
+exists only in memory during execution.
 """
 
 import hashlib
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.conf import settings
 from django.utils import timezone
@@ -21,8 +22,6 @@ from core.models import DiscoveryFinding, DiscoveryScan
 
 def _hash_identifier(value: str) -> str:
     return hashlib.sha256(value.strip().lower().encode("utf-8")).hexdigest()
-
-
 
 
 class DiscoveryEngine:
@@ -53,40 +52,111 @@ class DiscoveryEngine:
             identifier_type=identifier_type,
             identifier_value_hash=_hash_identifier(identifier_value),
         )
+        scan.set_identifier_value(identifier_value)
         scan.status = "running"
         scan.save()
 
-        drafts = self._run_adapters(identifier_value)
-        findings = self._persist_findings(scan, drafts)
+        return self._execute_into(scan, identifier_value)
 
-        scan.source_count = len(self.adapters)
-        scan.finding_count = findings.count()
-        scan.status = "completed"
-        scan.save()
+    def _execute_into(self, scan, identifier_value):
+        """Run all adapters into an existing scan and update its status.
 
-        return scan
+        Used by the scheduler's discovery_run job handler and by any
+        inline drain path. Never creates a new scan.
+        """
 
-    def _run_adapters(self, identifier_value):
+        adapter_results = []
         drafts = []
+
         with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
             future_to_adapter = {
-                pool.submit(adapter.run, identifier_value): adapter
+                pool.submit(self._run_one_adapter, adapter, identifier_value): adapter
                 for adapter in self.adapters
             }
             for future in as_completed(future_to_adapter):
-                try:
-                    result = future.result()
-                    if result:
-                        drafts.extend(result)
-                except Exception:
-                    # Adapter failure is skipped; one adapter must not
-                    # kill the whole scan.
-                    pass
-        return drafts
+                adapter = future_to_adapter[future]
+                ok, error_class, message, duration_ms, adapter_drafts = future.result()
+                adapter_results.append(
+                    {
+                        "adapter": adapter.name,
+                        "ok": ok,
+                        "error_class": error_class,
+                        "message": message,
+                        "duration_ms": duration_ms,
+                    }
+                )
+                drafts.extend(adapter_drafts)
+
+        findings = self._persist_findings(scan, drafts)
+
+        all_failed = all(not r["ok"] for r in adapter_results) and adapter_results
+        some_failed = any(not r["ok"] for r in adapter_results)
+
+        scan.source_count = len(self.adapters)
+        scan.finding_count = findings.count()
+        scan.adapter_results = adapter_results
+        if all_failed:
+            scan.status = "failed"
+        else:
+            scan.status = "completed"
+        scan.save()
+
+        # Schedule a re-check for original scans (not re-checks themselves),
+        # so the chain doesn't recurse indefinitely.
+        if scan.status == "completed" and scan.recheck_of is None:
+            self._enqueue_recheck(scan)
+
+        return scan
+
+    def _enqueue_recheck(self, scan):
+        from django.conf import settings
+        from django.utils import timezone as tz
+        from datetime import timedelta
+
+        from core.models import ScheduledJob
+
+        recheck_at = tz.now() + timedelta(
+            days=getattr(settings, "UNVEIL_RECHECK_DAYS", 30)
+        )
+        ScheduledJob.objects.create_dedupe(
+            job_type="discovery_recheck",
+            payload={"scan_id": scan.pk},
+            dedupe_key=f"recheck:{scan.pk}",
+            run_at=recheck_at,
+        )
+
+    def _run_one_adapter(self, adapter, identifier_value):
+        """Run a single adapter, capturing timing and errors.
+
+        Returns (ok, error_class, message, duration_ms, drafts).
+        Adapter failures are classified but never raised here.
+        """
+
+        start = time.monotonic()
+        try:
+            drafts = adapter.run(identifier_value)
+            duration_ms = int((time.monotonic() - start) * 1000)
+            return True, None, "", duration_ms, drafts or []
+        except Exception as exc:  # one adapter must not kill the whole scan
+            duration_ms = int((time.monotonic() - start) * 1000)
+            message = str(exc)[:200]
+            error_class = "transient"
+            return False, error_class, message, duration_ms, []
 
     def _persist_findings(self, scan, drafts):
         seen = set()
         created = []
+        # Cross-scan dedup: findings already seen for this identifier keep
+        # their original first_seen_at; genuinely new ones are stamped now.
+        earlier = DiscoveryFinding.objects.filter(
+            scan__identifier_value_hash=scan.identifier_value_hash,
+        ).exclude(scan=scan)
+        first_seen_map = {}
+        for f in earlier:
+            key = (f.source, f.match_value)
+            if key not in first_seen_map or f.found_at < first_seen_map[key]:
+                first_seen_map[key] = f.found_at
+        now = timezone.now()
         for draft in drafts:
             key = (draft.source, draft.match_value)
             if key in seen:
@@ -102,6 +172,7 @@ class DiscoveryEngine:
                     confidence=draft.confidence,
                     evidence=draft.evidence,
                     source_url=draft.source_url,
+                    first_seen_at=first_seen_map.get(key, now),
                 )
             )
         DiscoveryFinding.objects.bulk_create(created)

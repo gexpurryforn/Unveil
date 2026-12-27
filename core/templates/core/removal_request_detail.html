@@ -68,6 +68,25 @@
             Approve removal request
           </button>
         </form>
+      {% elif req.state == "APPROVED" and req.channel == "manual" %}
+        <form method="post" action="{% url 'removal-request-detail' req.pk %}">
+          {% csrf_token %}
+          <p class="text-sm text-muted mb-4">
+            This request is approved and queued for a manual submission.
+            Submit the request through the broker&rsquo;s own opt-out form
+            ({{ req.broker.opt_out_url }}), then confirm below that you have
+            done so. Confirming marks the request as sent and starts the
+            response deadline.
+          </p>
+          {% if req.broker.opt_out_url %}
+            <p class="text-sm text-muted mb-4">
+              Broker procedure: {{ req.broker.verification_notes|default:"No documented procedure." }}
+            </p>
+          {% endif %}
+          <button type="submit" class="btn btn-accent" onclick="return confirm('Confirm that you submitted this removal request through the broker&rsquo;s own opt-out form? This cannot be undone.')">
+            I have submitted this request
+          </button>
+        </form>
       {% elif req.state == "SENT" %}
         <p class="text-sm text-muted">
           This request has been sent to the broker. Awaiting their response.
@@ -77,6 +96,34 @@
           <strong>Independently verified removed.</strong> This removal has been
           confirmed through re-checking.
         </p>
+      {% endif %}
+    </div>
+
+    <div class="mt-5">
+      <h3 class="font-semibold text-ink mb-3">Submission history</h3>
+      {% if req.submission_attempts.exists %}
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Channel</th>
+              <th class="text-right">State</th>
+              <th class="text-right">Created</th>
+              <th class="text-right">Confirmed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for attempt in req.submission_attempts.all %}
+            <tr>
+              <td class="text-sm text-muted">{{ attempt.channel|title }}</td>
+              <td class="text-sm text-muted text-right">{{ attempt.state|title }}</td>
+              <td class="text-sm text-muted text-right">{{ attempt.created_at|date:"M d, Y H:i" }}</td>
+              <td class="text-sm text-muted text-right">{{ attempt.confirmed_at|date:"M d, Y H:i" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="text-sm text-muted">No submission attempts yet.</p>
       {% endif %}
     </div>
   </div>

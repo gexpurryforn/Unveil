@@ -83,6 +83,24 @@ Verified against the implementation during the 2026-12-26 fresh review:
 - Per-user send budgets and rate limiting are deferred to M3/hosted
   operations; a single operator could send many letters in quick
   succession. Restrict at the reverse proxy until then.
+- M5 tick-loop scheduler: no distributed locking beyond the conditional
+  UPDATE; concurrent tick processes serialize per job but a long-running
+  job blocks that job only (not the whole queue). Job leases (15 min)
+  bound stale-job recovery delay.
+- M5 submission adapters: external delivery (SMTP/API) cannot be atomic
+  with DB commits; ambiguous outcomes are recorded as FAILED and never
+  auto-retried. Duplicate sends are prevented by dedupe_key +
+  idempotency_key, but an operator who re-approves a request can trigger
+  a new send — this is by design (fresh approval required).
+- M5 email pipeline: inbound mail is parsed as untrusted (size caps, no
+  HTML rendering, attachments ignored, no raw body stored). Classification
+  alone never establishes independent removal verification —
+  removal_confirmed maps to BROKER_CLAIMS_REMOVED only.
+- M5 discovery: encrypted identifiers are AAD-bound to the owning user;
+  cross-user ciphertext transplant fails safely. Pre-M5 hash-only scans
+  cannot be rechecked (recheck_unsupported).
+- No per-user daily send cap is enforced in M5 (deferred; architecture
+  reserves the mechanism). Restrict at the reverse proxy until then.
 
 ## Residual risks (accepted/open)
 

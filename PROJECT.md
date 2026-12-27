@@ -1,6 +1,7 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-27 (0.1.0a1 published; M3 merged; M4a-4c + M4d website + M4e QA + UI defect fixes done).
+Last updated: 2026-12-27 (0.1.0a1 published; M4 merged to main; M5 broker
+coverage & workflow readiness implemented on branch m5-workflow, CI green).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -143,13 +144,26 @@ default. Not production-ready; no independent audit performed.
   Also applied the three migrations (0009-0011) that were outstanding
   in the local dev database. Full suite: 182 tests passing;
   `manage.py check` clean.
+- M5 broker coverage & workflow readiness (2026-12-27, branch
+  `m5-workflow`): submission adapter system (email + manual channels,
+  idempotency keys, approval re-check at execution time), persistent
+  database-backed tick-loop scheduler (atomic claiming, leases,
+  exponential backoff, stale-job recovery), discovery re-checks with
+  encrypted identifier storage (AES-GCM, user-bound AAD) and
+  cross-scan dedup, IMAP response classification (8 classes, synthetic
+  mailboxes, untrusted input), deadline follow-up reminders (minimal,
+  no identity data), verification check (honest recheck_unsupported),
+  adversarial security regression tests, broker coverage expanded to
+  UK (192.com) plus 6 staged BR/IN/BD records pending review, fictional
+  broker records isolated to test fixtures. Full suite: 248 tests
+  passing; `manage.py check` clean; remote CI (test + docker) green.
 
 ## Outstanding tasks
 
 Roadmap (`docs/roadmap.md`): M3 email removal loop (command done;
 live broker testing blocked pending your own authorized identity —
-see Known issues) → M4 discovery/verification → M5 assisted web forms
-→ M6 monitoring → M7 hardening/release.
+see Known issues) → M4 discovery/verification → M5 broker coverage &
+workflow readiness (done) → M6 monitoring → M7 hardening/release.
 
 ## Known issues
 
@@ -181,23 +195,25 @@ see Known issues) → M4 discovery/verification → M5 assisted web forms
 
 ## Current milestone
 
-M4 — Discovery architecture done (M4a-4c); M4b removal-verification
-evidence done; M4c website integration spec done; M4d website
-implementation done; M4e product QA & visual refinement done (branch
-`m4d-website`). Broker research (primary-source opt-out procedures)
-continues under M3/M4. `0.1.0a1` published on `main`.
+M5 — Broker Coverage & Real-World Workflow Readiness implemented on
+branch `m5-workflow` (merged to `main` pending review): submission
+adapter system, tick-loop scheduler, discovery re-checks, IMAP
+classification, deadline follow-up, verification check, broker
+coverage (UK + staged BR/IN/BD), adversarial security tests. 248
+tests passing; remote CI green. M6 (monitoring & dashboard maturity)
+and M7 (hardening & release) remain.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
 ## Recommended next actions
 
-1. M4 broker research: primary-source opt-out procedures for seeded
-   brokers (Spokeo, BeenVerified, Whitepages, TruthFinder,
-   FastPeopleSearch) plus UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR jurisdiction
-   records; facts only at their evidence tier, nothing invented.
-2. Review/merge `m4d-website` (M4d + M4e complete; UI defect fixes
-   applied; 182 tests green; browser QA done on public pages and the
-   authenticated shell). Then address M5 assisted web forms.
+## Recommended next actions
+
+1. Review/merge `m5-workflow` (M5 complete; 248 tests green; remote CI
+   green). Then address M6 monitoring & dashboard maturity.
+2. Continue broker/jurisdiction research: 6 BR/IN/BD records staged in
+   `data/brokers.researched-brinbd.json` pending owner review against
+   primary sources before import. EU/AU/NZ/JP/KR still need coverage.
 3. Decide whether a future release commits a transformed CPPA
    snapshot (terms resolved; currently pipeline-only by design).
 4. Publik HQ listing only after owner approval + sign-in-module

@@ -65,7 +65,12 @@ class Broker(models.Model):
         "verified/sourced/tested/inferred/unknown.",
     )
     verification_notes = models.TextField(blank=True)
-    requires_identity_document = models.BooleanField(default=False)
+    requires_identity_document = models.BooleanField(
+        null=True,
+        default=None,
+        help_text="Whether an identity document is required for removal. "
+        "null = unknown/not established (never assume false).",
+    )
     parent_company = models.CharField(max_length=200, blank=True)
     source_url = models.URLField(blank=True)
     source_license = models.CharField(max_length=120, blank=True)
@@ -263,6 +268,26 @@ class DiscoveryScan(models.Model):
     started_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
+    identifier_value_encrypted = models.TextField(
+        blank=True,
+        default="",
+        help_text="AES-GCM ciphertext of the identifier value, AAD-bound to "
+        "the owning user. Null/empty for pre-M5 hash-only scans.",
+    )
+    adapter_results = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Per-adapter execution results: [{adapter, ok, error_class, message, duration_ms}]. Redacted.",
+    )
+    recheck_of = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="rechecks",
+        help_text="If this scan is a re-check of an earlier scan, links to it.",
+    )
+
     class Meta:
         ordering = ["-started_at"]
 
@@ -270,6 +295,29 @@ class DiscoveryScan(models.Model):
         if self.status in ("completed", "failed") and not self.finished_at:
             self.finished_at = timezone.now()
         super().save(*args, **kwargs)
+
+    def set_identifier_value(self, value: str) -> None:
+        """Encrypt the identifier value, bound to the owning user via AAD."""
+
+        if not self.user_id:
+            raise ValueError("scan user is required before encryption")
+        from .crypto import encrypt_text
+
+        self.identifier_value_encrypted = encrypt_text(
+            value, aad=f"unveil-scan-owner:{self.user_id}".encode("utf-8")
+        )
+
+    def get_identifier_value(self) -> str:
+        """Decrypt the identifier value. Raises if AAD/key mismatch."""
+
+        if not self.identifier_value_encrypted:
+            raise ValueError("scan has no encrypted identifier value")
+        from .crypto import decrypt_text
+
+        return decrypt_text(
+            self.identifier_value_encrypted,
+            aad=f"unveil-scan-owner:{self.user_id}".encode("utf-8"),
+        )
 
     def __str__(self):
         return f"{self.identifier_type} scan ({self.status})"
@@ -303,6 +351,11 @@ class DiscoveryFinding(models.Model):
     evidence = models.TextField(blank=True)
     source_url = models.URLField(blank=True)
     found_at = models.DateTimeField(auto_now_add=True)
+    first_seen_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When this (source, match_value) was first seen across "
+        "all scans for this identifier. Null = not yet cross-scan deduplicated.",
+    )
     dismissed = models.BooleanField(default=False)
     dismissed_at = models.DateTimeField(null=True, blank=True)
     dismissed_reason = models.TextField(blank=True)
@@ -380,6 +433,13 @@ class RemovalRequest(models.Model):
     channel = models.CharField(
         max_length=16, choices=CHANNEL_CHOICES, default="email"
     )
+    reply_token = models.CharField(
+        max_length=16,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text="Random token stamped on outbound mail to link replies.",
+    )
     state = models.CharField(max_length=32, choices=STATE_CHOICES, default="DRAFT")
     sent_at = models.DateTimeField(null=True, blank=True)
     deadline_at = models.DateTimeField(null=True, blank=True)
@@ -438,3 +498,317 @@ class RemovalRequest(models.Model):
 
     def __str__(self):
         return f"{self.broker.slug} [{self.state}]"
+
+
+class SubmissionAttempt(models.Model):
+    """One execution of a submission adapter for a removal request.
+
+    An attempt is created *before* any network I/O so a crashed worker can
+    be reconciled against a known row; ``idempotency_key`` makes replay
+    safe. ``evidence`` is redacted and audit-safe — never profile payloads
+    or raw identity data.
+    """
+
+    STATE_CHOICES = [
+        ("prepared", "Prepared"),          # manual package rendered, not yet confirmed
+        ("confirmed", "Confirmed"),        # user confirmed a manual submission
+        ("sent", "Sent"),                  # adapter reports delivery
+        ("failed", "Failed"),              # exhausted retries
+        ("skipped", "Skipped"),            # channel not implemented / no disclosable fields
+    ]
+
+    removal_request = models.ForeignKey(
+        "RemovalRequest",
+        on_delete=models.CASCADE,
+        related_name="submission_attempts",
+    )
+    channel = models.CharField(max_length=16, choices=RemovalRequest.CHANNEL_CHOICES)
+    idempotency_key = models.CharField(max_length=200, unique=True)
+    state = models.CharField(max_length=16, choices=STATE_CHOICES, default="prepared")
+    delivery_ref = models.CharField(max_length=255, blank=True, default="")
+    error_class = models.CharField(max_length=32, blank=True, default="")
+    attempts = models.PositiveIntegerField(default=0)
+    retryable = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    evidence = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Redacted metadata only — ids/slugs/states/counts, never profile payloads.",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["removal_request", "idempotency_key"],
+                name="one_submission_attempt_per_request_and_idempotency_key",
+            ),
+        ]
+
+    def __str__(self):
+        return f"attempt #{self.pk} {self.channel} [{self.state}]"
+
+
+class ScheduledJob(models.Model):
+    """One persistent, idempotent job for the tick-loop scheduler.
+
+    Jobs are claimed with a single atomic conditional UPDATE so multiple
+    tick processes never execute the same job twice. Payload holds IDs and
+    enum keys only — never identity data or free text.
+    """
+
+    JOB_TYPE_CHOICES = [
+        ("discovery_run", "Discovery run"),
+        ("discovery_recheck", "Discovery re-check"),
+        ("submission_send", "Submission send"),
+        ("email_poll", "Email poll"),
+        ("deadline_followup", "Deadline follow-up"),
+        ("verification_check", "Verification check"),
+    ]
+
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("running", "Running"),
+        ("done", "Done"),
+        ("failed", "Failed"),
+        ("expired", "Expired"),
+        ("cancelled", "Cancelled"),
+    ]
+
+    class Status:
+        PENDING = "pending"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+        EXPIRED = "expired"
+        CANCELLED = "cancelled"
+
+    job_type = models.CharField(max_length=32, choices=JOB_TYPE_CHOICES)
+    payload = models.JSONField(default=dict)
+    dedupe_key = models.CharField(max_length=200, unique=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="scheduled_jobs",
+        help_text="NULL for system jobs; cascades on account deletion.",
+    )
+    run_at = models.DateTimeField()
+    expires_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default=Status.PENDING
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    max_attempts = models.PositiveIntegerField(default=5)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    locked_by = models.CharField(max_length=64, blank=True, default="")
+    last_error = models.CharField(max_length=500, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    objects = models.Manager()  # replaced below by ScheduledJobManager
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["status", "run_at"], name="sched_status_run_idx"),
+            models.Index(fields=["job_type", "status"], name="sched_type_status_idx"),
+        ]
+
+    def __str__(self):
+        return f"job #{self.pk} {self.job_type} [{self.status}]"
+
+    @classmethod
+    def claim_jobs(cls, worker_id, batch=25, lease_minutes=15, job_type=None):
+        return cls.objects.claim_jobs(worker_id, batch, lease_minutes, job_type)
+
+    @classmethod
+    def complete_job(cls, job_id, outcome=None):
+        cls.objects.complete_job(job_id, outcome)
+
+    @classmethod
+    def fail_job(cls, job_id, error_class, message_redacted):
+        cls.objects.fail_job(job_id, error_class, message_redacted)
+
+    @classmethod
+    def release_job(cls, job_id):
+        cls.objects.release_job(job_id)
+
+    @classmethod
+    def cancel_job(cls, job_id):
+        cls.objects.cancel_job(job_id)
+
+    def complete(self, outcome=None):
+        type(self).objects.complete_job(self.pk, outcome)
+
+    def fail(self, error_class, message_redacted):
+        type(self).objects.fail_job(self.pk, error_class, message_redacted)
+
+    def cancel(self):
+        type(self).objects.cancel_job(self.pk)
+
+
+class ScheduledJobManager(models.Manager):
+    def create_dedupe(
+        self,
+        job_type,
+        payload,
+        dedupe_key,
+        run_at,
+        expires_at=None,
+        owner=None,
+        max_attempts=5,
+    ):
+        """Idempotent enqueue: returns True if a new job was created."""
+        obj, created = self.get_or_create(
+            dedupe_key=dedupe_key,
+            defaults={
+                "job_type": job_type,
+                "payload": payload,
+                "run_at": run_at,
+                "expires_at": expires_at,
+                "owner": owner,
+                "max_attempts": max_attempts,
+                "status": ScheduledJob.Status.PENDING,
+            },
+        )
+        return created
+
+    def claim_jobs(self, worker_id, batch=25, lease_minutes=15, job_type=None):
+        """Atomically claim due pending jobs. Returns the claimed job rows.
+
+        Exactly one worker can claim a given job: the conditional UPDATE
+        only touches rows still PENDING with no recent lease. Portable
+        across SQLite (single-writer lock) and PostgreSQL (row locks).
+        """
+        from django.db.models import F, Q
+
+        now = timezone.now()
+        lease_cutoff = now - timezone.timedelta(minutes=lease_minutes)
+        qs = self.filter(
+            run_at__lte=now,
+        ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).filter(
+            Q(status=ScheduledJob.Status.PENDING)
+            | Q(
+                status=ScheduledJob.Status.RUNNING,
+                locked_at__lt=lease_cutoff,
+            )
+        )
+        if job_type:
+            qs = qs.filter(job_type=job_type)
+        qs = qs.order_by("run_at")[:batch]
+        ids = list(qs.values_list("id", flat=True))
+        if not ids:
+            return []
+        updated = self.filter(
+            id__in=ids
+        ).filter(
+            Q(status=ScheduledJob.Status.PENDING)
+            | Q(
+                status=ScheduledJob.Status.RUNNING,
+                locked_at__lt=lease_cutoff,
+            )
+        ).update(
+            status=ScheduledJob.Status.RUNNING,
+            locked_at=now,
+            locked_by=worker_id,
+            attempts=F("attempts") + 1,
+        )
+        if updated == 0:
+            return []
+        return list(
+            self.filter(
+                id__in=ids,
+                status=ScheduledJob.Status.RUNNING,
+                locked_by=worker_id,
+            )
+        )
+
+    def complete_job(self, job_id, outcome=None):
+        self.filter(pk=job_id).update(
+            status=ScheduledJob.Status.DONE, finished_at=timezone.now()
+        )
+
+    def fail_job(self, job_id, error_class, message_redacted):
+        job = self.filter(pk=job_id).first()
+        if not job:
+            return
+        job.attempts += 1
+        job.last_error = f"{error_class}: {message_redacted}"[:500]
+        if error_class in ("permanent", "ambiguous") or job.attempts >= job.max_attempts:
+            job.status = ScheduledJob.Status.FAILED
+            job.finished_at = timezone.now()
+        else:
+            job.status = ScheduledJob.Status.PENDING
+            job.locked_at = None
+            job.locked_by = ""
+            backoff_seconds = min(2 ** job.attempts * 10, 3600)
+            job.run_at = timezone.now() + timezone.timedelta(seconds=backoff_seconds)
+        job.save()
+
+    def release_job(self, job_id):
+        self.filter(pk=job_id).update(
+            status=ScheduledJob.Status.PENDING,
+            locked_at=None,
+            locked_by="",
+        )
+
+    def cancel_job(self, job_id):
+        self.filter(pk=job_id).update(
+            status=ScheduledJob.Status.CANCELLED,
+            locked_at=None,
+            locked_by="",
+            finished_at=timezone.now(),
+        )
+
+
+ScheduledJob.objects = ScheduledJobManager()
+ScheduledJob.objects.model = ScheduledJob
+
+
+class InboundMessage(models.Model):
+    """One inbound email classified by the mail pipeline (M5).
+
+    Raw bodies are never stored: the redacted snippet (<=500 chars) and
+    classification are recorded instead. All incoming mail is treated as
+    untrusted; classification alone never establishes independent removal
+    verification.
+    """
+
+    CLASSIFICATION_CHOICES = [
+        ("delivery_failure", "Delivery failure"),
+        ("auto_ack", "Automated acknowledgement"),
+        ("identity_verification_required", "Identity verification required"),
+        ("info_requested", "Additional information requested"),
+        ("processing", "Processing"),
+        ("rejected", "Rejected"),
+        ("removal_confirmed", "Removal confirmed (broker's claim)"),
+        ("ambiguous", "Ambiguous"),
+    ]
+
+    CONFIDENCE_CHOICES = [
+        ("high", "High"),
+        ("low", "Low"),
+    ]
+
+    removal_request = models.ForeignKey(
+        "RemovalRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="inbound_messages",
+    )
+    classification = models.CharField(max_length=32, choices=CLASSIFICATION_CHOICES)
+    confidence = models.CharField(max_length=16, choices=CONFIDENCE_CHOICES)
+    snippet = models.TextField(help_text="Redacted snippet, <=500 chars.")
+    message_id = models.CharField(max_length=255, blank=True, default="")
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-received_at"]
+
+    def __str__(self):
+        return f"inbound #{self.pk} {self.classification} [{self.confidence}]"

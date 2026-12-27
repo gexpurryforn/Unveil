@@ -41,6 +41,19 @@ All notable changes are documented here. Format follows
 - Jurisdiction research updates: JP (APPI "without delay", no fixed days,
   null), IN (DPDP rights commence 13 May 2027, null), BD (Act No. 63 of
   2026 enacted, deadlines unsourced, null), NZ (20 working days).
+- M5 broker coverage & workflow readiness: submission adapter system
+  (email + manual channels, idempotency keys, approval re-check at
+  execution time), persistent database-backed tick-loop scheduler
+  (atomic claiming, leases, exponential backoff, stale-job recovery),
+  discovery re-checks with encrypted identifier storage (AES-GCM,
+  user-bound AAD) and cross-scan dedup, IMAP response classification
+  (8 classes, synthetic mailboxes, untrusted input), deadline follow-up
+  reminders (minimal, no identity data), verification check (honest
+  recheck_unsupported), adversarial security regression tests. Broker
+  coverage expanded to UK (192.com) plus 6 staged BR/IN/BD records
+  pending review. Fictional broker records isolated to test fixtures.
+  Full suite: 248 tests passing; `manage.py check` clean. Still
+  pre-release; not production ready.
 
 ### Changed
 

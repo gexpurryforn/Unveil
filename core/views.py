@@ -26,6 +26,7 @@ from .models import (
     IdentityProfile,
     Jurisdiction,
     RemovalRequest,
+    ScheduledJob,
     profiles_for,
     requests_for,
 )
@@ -410,6 +411,30 @@ def removal_request_detail(request, pk):
     removal_request = get_object_or_404(
         RemovalRequest, pk=pk, profile__owner=request.user
     )
+    if request.method == "POST":
+        if (
+            request.POST.get("confirm") == "yes"
+            and removal_request.state == "APPROVED"
+            and removal_request.channel == "manual"
+        ):
+            # Confirm a prepared manual submission and transition to SENT,
+            # starting the response deadline from the confirmation timestamp.
+            attempt = (
+                removal_request.submission_attempts.filter(state="prepared")
+                .order_by("-created_at")
+                .first()
+            )
+            if attempt:
+                from core.submissions.adapters.manual import ManualAdapter
+
+                ManualAdapter().confirm(attempt.pk, request.user)
+                transition(
+                    removal_request,
+                    "SENT",
+                    actor=request.user,
+                    now=timezone.now(),
+                )
+            return redirect("removal-request-detail", pk=removal_request.pk)
     return render(
         request,
         "core/removal_request_detail.html",
@@ -425,6 +450,14 @@ def removal_request_authorize(request, pk):
     if request.method == "POST":
         if request.POST.get("confirm") == "yes":
             transition(removal_request, "APPROVED", actor=request.user, now=timezone.now())
+            # Enqueue a submission job; the request stays APPROVED until the
+            # scheduler (or send_removal --confirm) actually sends it.
+            ScheduledJob.objects.create_dedupe(
+                job_type="submission_send",
+                payload={"request_id": removal_request.pk},
+                dedupe_key=f"submit:{removal_request.pk}:{int(removal_request.approved_at.timestamp())}",
+                run_at=timezone.now(),
+            )
             return redirect("removal-request-detail", pk=removal_request.pk)
         return redirect("removal-request-detail", pk=removal_request.pk)
     return render(

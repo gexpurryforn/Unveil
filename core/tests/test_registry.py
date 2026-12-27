@@ -8,6 +8,7 @@ from core.models import Broker, BrokerFact, Jurisdiction
 from core.registry import RegistryError, import_brokers, import_jurisdictions
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
 
 
 def write_json(payload):
@@ -117,7 +118,7 @@ class SeedFileTests(TestCase):
         self.assertIsNone(Jurisdiction.objects.get(code="IN").deadline_days)
 
     def test_seed_brokers_are_clearly_fictional(self):
-        created, _ = import_brokers(str(DATA_DIR / "brokers.example.json"))
+        created, _ = import_brokers(str(FIXTURE_DIR / "brokers.example.json"))
         self.assertEqual(created, 3)
         for broker in Broker.objects.all():
             self.assertIn("example", broker.source_license)
@@ -302,7 +303,7 @@ class TestedBasisAndResearchedSeedTests(TestCase):
 
     def test_researched_seed_file_loads_five_brokers(self):
         created, _ = import_brokers(str(DATA_DIR / "brokers.researched.json"))
-        self.assertEqual(created, 5)
+        self.assertEqual(created, 10)
         spokeo = Broker.objects.get(slug="spokeo")
         self.assertEqual(
             [c["channel"] for c in spokeo.submission_channels], ["web_form"]

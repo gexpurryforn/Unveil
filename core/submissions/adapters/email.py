@@ -1,0 +1,179 @@
+"""Email submission adapter (M5).
+
+Reuses the existing ``core.letters.build_deletion_email`` path so the CLI
+``send_removal`` command and the scheduler share one sending code path.
+Nothing is sent without an APPROVED request and explicit approval stamps,
+enforced again at execution time inside ``submit()``.
+"""
+
+import socket
+import smtplib
+import secrets
+
+from django.core.mail import EmailMessage
+from django.db import transaction
+
+from core.letters import build_deletion_email
+from core.lifecycle import transition
+from core.models import SubmissionAttempt
+
+from ..base import DisclosurePlan, ErrorClass, SubmissionResult, SubmissionAdapter
+from ..registry import register
+
+
+class EmailSubmissionAdapter(SubmissionAdapter):
+    channel = "email"
+    implemented = True
+
+    # ---- validate -------------------------------------------------------
+
+    def validate(self, req, plan: DisclosurePlan) -> list[str]:
+        errors = super().validate(req, plan)
+        # broker must expose an email channel
+        if not self._recipient(req.broker):
+            errors.append(f"broker {req.broker.slug} has no email channel")
+        return errors
+
+    @staticmethod
+    def _recipient(broker) -> str:
+        for channel in broker.submission_channels or []:
+            if channel.get("channel") == "email" and channel.get("value"):
+                return channel["value"]
+        return broker.privacy_email or ""
+
+    # ---- submit ---------------------------------------------------------
+
+    def submit(self, req, plan: DisclosurePlan, *, approval) -> SubmissionResult:
+        from core.models import RemovalRequest
+
+        req = RemovalRequest.objects.select_related(
+            "profile", "broker", "jurisdiction"
+        ).get(pk=req.pk)
+
+        with transaction.atomic():
+            errors = self.validate(req, plan)
+            if errors:
+                return SubmissionResult(
+                    ok=False,
+                    error_class=ErrorClass.PERMANENT,
+                    delivery_ref=None,
+                    evidence={"errors": errors},
+                    retryable=False,
+                )
+            recipient = self._recipient(req.broker)
+            if not recipient:
+                return SubmissionResult(
+                    ok=False,
+                    error_class=ErrorClass.PERMANENT,
+                    delivery_ref=None,
+                    evidence={"reason": "no recipient"},
+                    retryable=False,
+                )
+
+            # Stamp a reply token for inbound response linking.
+            if not req.reply_token:
+                req.reply_token = secrets.token_urlsafe(8)[:12]
+                req.save(update_fields=["reply_token"])
+
+            payload = req.profile.get_payload()
+            disclose = [f for f in plan.fields if f in payload and payload[f]]
+            if not disclose:
+                return SubmissionResult(
+                    ok=False,
+                    error_class=ErrorClass.PERMANENT,
+                    delivery_ref=None,
+                    evidence={"reason": "no disclosable fields in payload"},
+                    retryable=False,
+                )
+
+            # idempotency row before any network I/O
+            seq = (
+                SubmissionAttempt.objects.filter(removal_request=req).count() + 1
+            )
+            idempotency_key = f"{req.pk}:{seq}"
+            attempt, created = SubmissionAttempt.objects.get_or_create(
+                removal_request=req,
+                idempotency_key=idempotency_key,
+                defaults={
+                    "channel": req.channel,
+                    "state": "prepared",
+                    "evidence": {"broker_slug": req.broker.slug},
+                },
+            )
+            if not created:
+                # already attempted — short-circuit to avoid duplicate sends
+                return SubmissionResult(
+                    ok=attempt.state == "sent",
+                    error_class=None,
+                    delivery_ref=attempt.delivery_ref or None,
+                    evidence={"idempotency_replay": True},
+                    retryable=False,
+                )
+
+            try:
+                subject, body = build_deletion_email(
+                    profile_payload=payload,
+                    broker_name=req.broker.name,
+                    jurisdiction=req.jurisdiction,
+                    disclose_fields=disclose,
+                )
+                subject = f"[UVR-{req.reply_token}] {subject}"
+                email = EmailMessage(
+                    subject=subject,
+                    body=body,
+                    from_email=None,
+                    to=[recipient],
+                )
+                email.send(fail_silently=False)
+                message_id = email.message().get("Message-ID")
+            except Exception as exc:  # delivery outcomes are classified, not raised
+                error_class, retryable = self._classify_error(exc)
+                attempt.state = "failed"
+                attempt.error_class = error_class.value
+                attempt.attempts += 1
+                attempt.retryable = retryable
+                attempt.evidence = {"error": error_class.value}
+                attempt.save()
+                return SubmissionResult(
+                    ok=False,
+                    error_class=error_class,
+                    delivery_ref=None,
+                    evidence={"error": error_class.value},
+                    retryable=retryable,
+                )
+
+            attempt.state = "sent"
+            attempt.delivery_ref = message_id or ""
+            attempt.evidence = {
+                "broker_slug": req.broker.slug,
+                "message_id": message_id or "",
+            }
+            attempt.save()
+
+            transition(req, "SENT", actor=None, now=None)
+            return SubmissionResult(
+                ok=True,
+                error_class=None,
+                delivery_ref=message_id,
+                evidence={"broker_slug": req.broker.slug, "sent": True},
+                retryable=False,
+            )
+
+    # ---- error classification ------------------------------------------
+
+    @staticmethod
+    def _classify_error(exc: Exception) -> tuple[ErrorClass, bool]:
+        """Classify a delivery exception. Never retry ambiguous outcomes."""
+
+        if isinstance(exc, smtplib.SMTPRecipientsRefused):
+            return ErrorClass.PERMANENT, False
+        if isinstance(exc, (smtplib.SMTPServerBusy, socket.timeout)):
+            return ErrorClass.TRANSIENT, True
+        if isinstance(exc, smtplib.SMTPConnectError):
+            return ErrorClass.TRANSIENT, True
+        # Any other delivery outcome (auth failure, data error, unknown):
+        # do not blindly retry — surface as ambiguous.
+        return ErrorClass.AMBIGUOUS, False
+
+
+register(EmailSubmissionAdapter())
