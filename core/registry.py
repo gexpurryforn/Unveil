@@ -295,9 +295,12 @@ def import_brokers(path):
                     defaults["submission_channels"] or []
                 )
             if "requires_identity_document" in defaults:
-                defaults["requires_identity_document"] = bool(
-                    defaults["requires_identity_document"]
-                )
+                val = defaults["requires_identity_document"]
+                if val is not None and not isinstance(val, bool):
+                    raise RegistryError(
+                        f"broker {record['slug']} has invalid "
+                        f"requires_identity_document: {val!r}"
+                    )
             if "status" in defaults:
                 defaults["status"] = defaults["status"] or "active"
             if "last_verified_at" in defaults:

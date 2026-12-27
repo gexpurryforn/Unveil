@@ -54,8 +54,8 @@ Review rules applied:
 | Submission channel | Web form only, after account login. Verified. No email or postal channel documented for this request type. |
 | Deadline | Verified from broker's own text: "A análise será feita em até 30 dias" / "nosso prazo é 30 (trinta) dias para avaliação". |
 | Evidence tier | All facts verified (basis `verified`) against fetched official articles. |
-| Data quality | No duplicate field_names. No unsupported claims found. |
-| Corrections required | None. |
+| Data quality | Two duplicate `recurrence` facts found and merged into one (preserving both the resubmission-resets-period point and the PEP/candidate restrictions). No unsupported claims found. |
+| Corrections required | Two duplicate `recurrence` facts merged into one. |
 
 **Evidence supporting accepted fields** (from fetched article):
 - Login requirement at jusbrasil.com.br/cadastro; search with quotes; three-dot ⋮ menu; "Reportar este conteúdo"; "Enviar para análise"; protocol and copy emailed; status at jusbrasil.com.br/configuracoes/meus-reportes.
@@ -175,7 +175,7 @@ Review rules applied:
 | # | Slug | Name | Jurisdiction | Decision | Corrections needed |
 |---|------|------|-------------|----------|-------------------|
 | 1 | serasa-experian | Serasa Experian | BR | Approve with corrections | requires_identity_document → unknown; opt_out_url basis → sourced; merge duplicate data_collected |
-| 2 | jusbrasil | Jusbrasil | BR | Approve | None |
+| 2 | jusbrasil | Jusbrasil | BR | Approve | Two duplicate `recurrence` facts merged |
 | 3 | truecaller | Truecaller | IN | Approve | None |
 | 4 | justdial | Just Dial | IN | Reject | Sources unfetchable; all claims unverified |
 | 5 | bangladesh-whitepages | Bangladesh Whitepages | BD | Approve with corrections | requires_identity_document → unknown; merge duplicate recurrence |

@@ -126,5 +126,477 @@
       {"field_name": "submission_method", "basis": "unknown", "summary": "Not established — page inaccessible to automated fetch; no bypass attempted.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
       {"field_name": "representative_requests", "basis": "unknown", "summary": "Not established.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
     ]
+  },
+  {
+    "slug": "serasa-experian",
+    "name": "Serasa Experian",
+    "category": "other",
+    "regions": [
+      "BR"
+    ],
+    "privacy_email": "dpo@br.experian.com",
+    "opt_out_url": "https://www.serasa.com.br/protecao-dados-pessoais/conheca-seus-direitos",
+    "submission_channels": [
+      {
+        "channel": "web_form",
+        "value": "https://www.serasa.com.br/protecao-dados-pessoais/conheca-seus-direitos",
+        "basis": "sourced"
+      },
+      {
+        "channel": "email",
+        "value": "dpo@br.experian.com",
+        "basis": "verified"
+      },
+      {
+        "channel": "manual",
+        "value": "Avenida Doutor Heitor José Reali, nº 360, Distrito Industrial Miguel Abdelnur, São Carlos/SP, CEP: 13571-385",
+        "basis": "verified"
+      }
+    ],
+    "verification_notes": "Privacy policy (serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade, 'Atualizado em 23/10/2026') fetched and read 2026-12-27: controller identity, data categories, DPO e-mail, postal channel, rights list and refusal/retention exceptions. serasa.com.br itself blocked automated fetch (both /protecao-dados-pessoais/conheca-seus-direitos and the help article returned fetch errors 2026-12-27), so the 'Fale com a gente' LGPD-form flow, its required attachments and the 'até 5 dias úteis' reply figure come from search-indexed official help text and are labelled sourced. Documented, NOT tested by Unveil (no live submission made).",
+    "requires_identity_document": null,
+    "parent_company": "Experian plc",
+    "source_url": "https://www.serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade/",
+    "source_license": "Official privacy policy (factual reference)",
+    "last_verified_at": "2026-12-27",
+    "next_review_at": "2027-06-27",
+    "status": "active",
+    "facts": [
+      {
+        "field_name": "opt_out_url",
+        "basis": "sourced",
+        "summary": "Fetched privacy policy names https://www.serasa.com.br/protecao-dados-pessoais/conheca-seus-direitos as the online route for access, correction and elimination requests (item 11 and item 13). That page itself could not be fetched this session, so its form fields are unconfirmed.",
+        "source_url": "https://www.serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade/",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "submission_method",
+        "basis": "verified",
+        "summary": "Policy lists three routes for access/correction/elimination: an online request via the rights link, e-mail to the data-protection officer dpo@br.experian.com, or post to the São Carlos address. Consent revocation uses the same e-mail/link plus the postal address. Marketing-preference opt-out uses a separate preferences page (serasa.com.br/protecao-dados-pessoais/gerenciar-preferencias) or the customer-service centre.",
+        "source_url": "https://www.serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade/",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "response_period",
+        "basis": "sourced",
+        "summary": "Policy (verified) says only that rights requests are handled 'de forma gratuita e conduzido em prazo razoável, conforme a natureza da sua solicitação'. A Serasa help article, seen as search-indexed official text but NOT fetchable this session, states the team replies 'em até 5 dias úteis'. No statutory deadline is asserted by the broker beyond 'reasonable period'.",
+        "source_url": "https://www.serasa.com.br/ajuda/protecao-do-cpf/como-a-serasa-trata-seus-dados-pessoais/",
+        "source_license": "Official help pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "identity_verification",
+        "basis": "sourced",
+        "summary": "The search-indexed official help text (page not fetchable 2026-12-27) says the LGPD form requires, in the attachments field: a well-lit selfie with the face clearly visible, a photo of the front of an accepted ID (RG, physical CNH, DNI or CIN) and a photo of the back, all legible. The page could not be fetched or independently verified, so this requirement remains unconfirmed. requires_identity_document is therefore null.",
+        "source_url": "https://www.serasa.com.br/ajuda/protecao-do-cpf/como-a-serasa-trata-seus-dados-pessoais/",
+        "source_license": "Official help pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "data_collected",
+        "basis": "verified",
+        "summary": "Fetched policy item 3: credit data (overdue debts reported by creditors, positive-registry payment history, CPF queries, credit scores), registration data (name, RG, CPF, address, marital status, profession, date of birth, mother's name, e-mail, phone), face photo and ID-document photo (including facial biometrics), product-usage data, device data (IP, IMEI, identifiers, geolocation, contacts list if permitted), browsing/behaviour data and public data. Controller identity: the fetched policy states 'A Serasa é uma empresa de banco de dados que reúne e presta informações sobre pessoas e empresas' and 'A Serasa é parte do grupo Experian, cuja empresa controladora é a Experian plc com sede em Dublin, na Irlanda.' Consumer rights portal: serasa.com.br/protecao-dados-pessoais.",
+        "source_url": "https://www.serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade/",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "contribution_data_sources",
+        "basis": "verified",
+        "summary": "Fetched policy item 4: databases built from private suppliers, non-confidential public and private databases, agreements with public bodies, and information supplied by Serasa's commercial clients; sources may be combined and cross-checked. Item 5.1: the Cadastro Positivo registry operates under Brazilian law 12.414/2011.",
+        "source_url": "https://www.serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade/",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "recurrence",
+        "basis": "verified",
+        "summary": "Fetched policy: data is kept only as long as needed and then deleted or anonymised, but Serasa states it may be kept to comply with legal/regulatory obligations, defend rights in proceedings, and for audit, security and fraud prevention. Policy says a deletion/correction request may be refused when data is needed for credit protection, authentication, fraud prevention or data-quality improvement, and that an open debt record cannot be removed on request and new records cannot be blocked. Recurrence after an approved deletion is not separately documented.",
+        "source_url": "https://www.serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade/",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "representative_requests",
+        "basis": "unknown",
+        "summary": "Whether an authorised representative may submit a rights request is not stated in the fetched policy text. The fetched policy does note that rights are not tied to having an account on the sites.",
+        "source_url": "https://www.serasaexperian.com.br/termos-de-uso-e-politicas-de-privacidade/",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      }
+    ]
+  },
+  {
+    "slug": "jusbrasil",
+    "name": "Jusbrasil",
+    "category": "people_search",
+    "regions": [
+      "BR"
+    ],
+    "privacy_email": "",
+    "opt_out_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+    "submission_channels": [
+      {
+        "channel": "web_form",
+        "value": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+        "basis": "verified"
+      }
+    ],
+    "verification_notes": "Two official Jusbrasil support articles fetched and read 2026-12-27 (overview article 360045174831 and how-to article 5716657034260). There is NO single static opt-out URL: requests are filed per content page from the three-dot 'Reportar este conteúdo' menu after logging in, so the how-to support article is recorded as opt_out_url because it is the official documented entry point for the procedure. Documented, NOT tested by Unveil.",
+    "requires_identity_document": true,
+    "parent_company": "",
+    "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+    "source_license": "Official support pages (factual reference)",
+    "last_verified_at": "2026-12-27",
+    "next_review_at": "2027-06-27",
+    "status": "active",
+    "facts": [
+      {
+        "field_name": "opt_out_url",
+        "basis": "verified",
+        "summary": "Official how-to article (fetched 2026-12-27) documents the route: log in or register at jusbrasil.com.br/cadastro, search your full name in quotes, open each process page, click the three-dot (⋮) icon top-right, choose 'Reportar este contenido' and complete the form. Separate official articles cover Diário Oficial/jurisprudence pages and court-document pages.",
+        "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "submission_method",
+        "basis": "verified",
+        "summary": "Web form only, filed per page, after account login; the user selects a reason, fills the on-screen fields and clicks 'Enviar para análise'. The article warns the request must be completed end-to-end or the system will not process it. A protocol and copy are e-mailed, and status can be tracked at jusbrasil.com.br/configuracoes/meus-reportes. No e-mail or postal submission channel is documented for this request type.",
+        "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "response_period",
+        "basis": "verified",
+        "summary": "Broker's own text: 'A análise será feita em até 30 dias, e você será avisado por e-mail sobre o resultado' and 'Para outros motivos, que não sejam segredo de justiça, nosso prazo é 30 (trinta) dias para avaliação da solicitação.' No other period is published for this flow.",
+        "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "identity_verification",
+        "basis": "verified",
+        "summary": "Official text: the requester must enter the name exactly as it appears in the publication (a different spelling voids the request) and must provide CPF, date of birth and images of the involved person's documents; document images are stored solely to prove identity. The overview article confirms the request may be made by the data subject or by representatives/lawyers, and for under-18s by the legal representative.",
+        "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "recurrence",
+        "basis": "verified",
+        "summary": "Official text: 'Se houver nova solicitação para o mesmo nome, o prazo será reiniciado.' De-identification replaces the name with initials and the CPF with a random sequence; it does not delete the name pages (which group same-name results), and 'mesmo com a desidentificação, a publicação continuará disponível para consulta pública na fonte original'. Each page must be requested individually. Restrictions: politically exposed persons and candidates for public office may be refused de-identification because of high public interest, except where proceedings are under secrecy of justice or a court orders removal; requests are assessed individually against Jusbrasil's internal criteria.",
+        "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/5716657034260-Como-reportar-um-conte%C3%BAdo-nas-p%C3%A1ginas-de-processo-no-Jusbrasil",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "representative_requests",
+        "basis": "verified",
+        "summary": "Overview article: 'A solicitação pode ser feita pelo titular dos dados ou representantes/advogados. Para menores de idade, a solicitação deve ser feita pelos representantes legais.' Requests involving legal entities are not handled ('Não atendemos pedidos de desidentificação envolvendo pessoas jurídicas').",
+        "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/360045174831-Meu-nome-est%C3%A1-no-Jusbrasil-O-que-posso-fazer",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "contribution_data_sources",
+        "basis": "verified",
+        "summary": "Official text: Jusbrasil reproduces and organises public information from Brazilian court systems and Official Diaries; the data is treated as public under the publicity principle and the LGPD. Reportable personal identifiers are name, CPF, telephone number and address. Whole pages are removed only by court order ('ordem judicial, como ofícios ou decisões judiciais'); otherwise de-identification is sought.",
+        "source_url": "https://suporte.jusbrasil.com.br/hc/pt-br/articles/360045174831-Meu-nome-est%C3%A1-no-Jusbrasil-O-que-posso-fazer",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      }
+    ]
+  },
+  {
+    "slug": "truecaller",
+    "name": "Truecaller",
+    "category": "people_search",
+    "regions": [
+      "IN"
+    ],
+    "privacy_email": "support@truecaller.com",
+    "opt_out_url": "https://www.truecaller.com/unlisting",
+    "submission_channels": [
+      {
+        "channel": "web_form",
+        "value": "https://www.truecaller.com/unlisting",
+        "basis": "verified"
+      },
+      {
+        "channel": "email",
+        "value": "support@truecaller.com",
+        "basis": "verified"
+      }
+    ],
+    "verification_notes": "Four official pages fetched and read 2026-12-27: /unlisting, /privacy-summary-india, and the two support articles on deactivating/unlisting a number and on deactivating/deleting the account. Procedure documented, NOT tested by Unveil. Regions restricted to IN because no official page read this session states Bangladesh (or other) market coverage; Truecaller's regional privacy summaries are India- and EU-specific.",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://www.truecaller.com/unlisting",
+    "source_license": "Official opt-out page (factual reference)",
+    "last_verified_at": "2026-12-27",
+    "next_review_at": "2027-06-27",
+    "status": "active",
+    "facts": [
+      {
+        "field_name": "opt_out_url",
+        "basis": "verified",
+        "summary": "Official unlisting page (fetched 2026-12-27) at https://www.truecaller.com/unlisting: 'If you want to unlist your number, enter your number below and confirm.' The India privacy summary links the same page as 'If you want to unlist your number from our search database, you can do so here.'",
+        "source_url": "https://www.truecaller.com/unlisting",
+        "source_license": "Official opt-out page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "submission_method",
+        "basis": "verified",
+        "summary": "Web form: enter the phone number and confirm. Official support article adds that the number must first be deactivated in the app (Android: profile icon > Settings > Privacy Center; iPhone: profile avatar > Settings > Privacy Center) and then unlisted via www.truecaller.com/unlisting/. Account deletion is a separate in-app 'Deactivate' step followed by the same unlisting link; for further assistance the official support article gives support@truecaller.com for countries other than EU/EEA/UK.",
+        "source_url": "https://support.truecaller.com/support/solutions/articles/81000392559-how-do-i-deactivate-and-delete-my-truecaller-account-",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "response_period",
+        "basis": "verified",
+        "summary": "Broker's own text on the unlisting page: 'Please note that it can take up to 24 hours before the number gets removed.' Support article: 'It can take up to 24 hours before your number gets removed due to caching processes.' Account deletion article: 'it may take up to 24 hours before the entire information gets deleted from our system.'",
+        "source_url": "https://www.truecaller.com/unlisting",
+        "source_license": "Official opt-out page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "identity_verification",
+        "basis": "verified",
+        "summary": "Verification is possession of the phone number itself: the page asks for the number and a confirmation step, and support instructs deactivating the account in the app first. No identity document is requested anywhere in the four official pages read.",
+        "source_url": "https://www.truecaller.com/unlisting",
+        "source_license": "Official opt-out page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "recurrence",
+        "basis": "verified",
+        "summary": "Documented limits: 'Unlisting can't be reversed'; official support adds 'Numbers marked as spam cannot be unlisted', and that a number may still appear searchable because it is stored locally in the cache of a phone that previously searched it (clear that history/cache). Unlisting removes the number from Truecaller's search database only.",
+        "source_url": "https://support.truecaller.com/support/solutions/articles/81000392599-how-do-i-deactivate-unlist-my-phone-number-",
+        "source_license": "Official support pages (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "data_collected",
+        "basis": "verified",
+        "summary": "India privacy summary (fetched 2026-12-27): profile information (name, phone number), contact-list access processed locally on device (contacts not uploaded/stored/shared), user feedback and reports, call data (call logs, numbers, duration, timestamps), SMS metadata (content processed on phone), support data, device information (device type, IP, general location, installed apps) and usage/crash data. Purposes include caller identification, spam detection, personalised services and ads, analytics and legal compliance.",
+        "source_url": "https://www.truecaller.com/privacy-summary-india",
+        "source_license": "Official privacy summary (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "contribution_data_sources",
+        "basis": "unknown",
+        "summary": "The four official pages read describe data collected from the user and device but do not state how entries in the number-lookup search database are sourced or contributed by third parties. Not established this session.",
+        "source_url": "https://www.truecaller.com/privacy-summary-india",
+        "source_license": "Official privacy summary (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "representative_requests",
+        "basis": "unknown",
+        "summary": "Whether an authorised representative may unlist or delete on a data subject's behalf is not stated in the official pages read.",
+        "source_url": "",
+        "source_license": "",
+        "checked_at": "2026-12-27"
+      }
+    ]
+  },
+  {
+    "slug": "bangladesh-whitepages",
+    "name": "Bangladesh Whitepages",
+    "category": "people_search",
+    "regions": [
+      "BD"
+    ],
+    "privacy_email": "privacy@bangladeshwhitepages.com",
+    "opt_out_url": "https://www.whitepagesbd.com/contact",
+    "submission_channels": [
+      {
+        "channel": "email",
+        "value": "privacy@bangladeshwhitepages.com",
+        "basis": "verified"
+      },
+      {
+        "channel": "web_form",
+        "value": "https://www.whitepagesbd.com/contact",
+        "basis": "verified"
+      }
+    ],
+    "verification_notes": "Three official pages fetched and read 2026-12-27: /privacy (privacy policy), /ressearch (residential search results) and /contact. There is no dedicated opt-out form: the policy routes rights requests to 'the details in the Contact section below' and the contact form's enquiry-type dropdown has no deletion option (closest values are 'Report Incorrect Information' and 'Other'). Documented, NOT tested by Unveil. Internal inconsistency observed on the official pages: the policy says the directory was established in January 2008, the footer shows '© 2004' and the contact FAQ says it was founded in 2004 and 'established in Australia in January 2008'.",
+    "requires_identity_document": null,
+    "parent_company": "",
+    "source_url": "https://www.whitepagesbd.com/privacy",
+    "source_license": "Official privacy policy (factual reference)",
+    "last_verified_at": "2026-12-27",
+    "next_review_at": "2027-06-27",
+    "status": "active",
+    "facts": [
+      {
+        "field_name": "opt_out_url",
+        "basis": "verified",
+        "summary": "Privacy policy 'Your Rights' section (fetched 2026-12-27): 'To exercise any of these rights, please contact us using the details in the Contact section below.' The Contact section gives e-mail privacy@bangladeshwhitepages.com and a 'Send Us a Message' link to /contact. No dedicated opt-out URL is published; /contact is the documented route and is a general message form, not a deletion form.",
+        "source_url": "https://www.whitepagesbd.com/privacy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "submission_method",
+        "basis": "verified",
+        "summary": "Two documented channels: e-mail to privacy@bangladeshwhitepages.com, or the contact form at /contact (required fields: full name, e-mail, enquiry type, subject, message, consent tick). The contact page also lists admin@bangladeshwhitepages.com for general enquiries and corrections@bangladeshwhitepages.com for fixing incorrect information — neither is labelled as a privacy/deletion address.",
+        "source_url": "https://www.whitepagesbd.com/contact",
+        "source_license": "Official contact page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "response_period",
+        "basis": "verified",
+        "summary": "Privacy policy: 'We will respond to your request within 30 days. There is no charge for making a request.' Contact page publishes different, request-type figures: general enquiries 3-5 days, incorrect info reports 5-14 days, listing submissions up to 14 days, advertising enquiries 2-3 days; the page also states replies come 'within 3-5 business days'. Both sets of figures are the broker's own text; the policy's 30-day figure is the one tied to rights requests.",
+        "source_url": "https://www.whitepagesbd.com/privacy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "identity_verification",
+        "basis": "unknown",
+        "summary": "No identity-verification requirement is stated for rights requests in the policy or the contact form. The contact form asks for name and e-mail but no identity document; whether further proof is demanded off-form is not documented.",
+        "source_url": "https://www.whitepagesbd.com/privacy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "data_collected",
+        "basis": "verified",
+        "summary": "Policy 'Information We Collect': name, e-mail address, phone number, mailing address, account credentials, business listing information and correspondence, plus log data (IP, browser, OS, referrer, pages), device information, usage data (search queries, listing views, time on page) and cookies. Residential search (fetched) publishes individual names, partially masked phone numbers, full e-mail addresses and full home addresses for Bangladesh.",
+        "source_url": "https://www.whitepagesbd.com/privacy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "contribution_data_sources",
+        "basis": "verified",
+        "summary": "Policy: personal information is 'voluntarily provide[d]' when a user registers, submits a business listing or contacts the site; the site describes itself as 'a privately managed, community-driven online directory'. Policy states 'We do not sell, trade, rent, or otherwise transfer your personal information to outside parties for their marketing purposes', sharing only with service providers, on legal requirement, in business transfers or with consent.",
+        "source_url": "https://www.whitepagesbd.com/privacy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "recurrence",
+        "basis": "verified",
+        "summary": "No re-listing or recurrence behaviour is documented in the policy or contact page. Retention is stated only as 'subject to any legal obligations we may have to retain it' for deletions; backups and logs are not addressed. Restrictions/exceptions: deletion is subject to legal obligations; disclosure is made where required by law, governmental authority or court order; the opt-out right covers only non-essential communications (unsubscribe link or direct contact), not directory publication.",
+        "source_url": "https://www.whitepagesbd.com/privacy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "representative_requests",
+        "basis": "unknown",
+        "summary": "Whether an authorised representative may submit a rights request is not stated in the official pages read. Only children's data is handled by a specific route (parents e-mailing to request deletion of a child's data).",
+        "source_url": "https://www.whitepagesbd.com/privacy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      }
+    ]
+  },
+  {
+    "slug": "amar-porichoy",
+    "name": "Amar Porichoy",
+    "category": "people_search",
+    "regions": [
+      "BD"
+    ],
+    "privacy_email": "amarporichoyinfo@gmail.com",
+    "opt_out_url": "https://amarporicoy.com/delete-account",
+    "submission_channels": [
+      {
+        "channel": "web_form",
+        "value": "https://amarporicoy.com/delete-account",
+        "basis": "verified"
+      },
+      {
+        "channel": "email",
+        "value": "amarporichoyinfo@gmail.com",
+        "basis": "verified"
+      }
+    ],
+    "verification_notes": "Three official pages fetched and read 2026-12-27: /privacy-policy ('Last updated 25 December 2026'), /delete-account and /faq (the FAQ accordion answers did not render in the fetch; its content was corroborated by the privacy policy instead). Deletion is self-service after login; for third-party listings the privacy policy documents a 'Report' button on the profile. Documented, NOT tested by Unveil.",
+    "requires_identity_document": false,
+    "parent_company": "",
+    "source_url": "https://amarporicoy.com/delete-account",
+    "source_license": "Official help page (factual reference)",
+    "last_verified_at": "2026-12-27",
+    "next_review_at": "2027-06-27",
+    "status": "active",
+    "facts": [
+      {
+        "field_name": "opt_out_url",
+        "basis": "verified",
+        "summary": "Official 'Delete your account' page (fetched 2026-12-27): on the website, log in with mobile number or e-mail, open Edit Profile > Delete my account, choose 'Delete after 30 days' or 'Delete permanently now' and confirm; in the app, Account tab > Delete account. A logged-in shortcut is offered at amarporicoy.com/dashboard/delete-account.",
+        "source_url": "https://amarporicoy.com/delete-account",
+        "source_license": "Official help page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "submission_method",
+        "basis": "verified",
+        "summary": "Self-service web/app form after login; fallback e-mail route: 'contact us from the mobile number or e-mail on your account and ask us to delete it' (privacy questions to amarporichoyinfo@gmail.com or the Contact page). For a listing published without consent, the privacy policy directs users to the 'Report' button on the profile: 'If your number appears without your consent, use the \"Report\" button on the profile or contact us. We act on such reports with priority.'",
+        "source_url": "https://amarporicoy.com/privacy-policy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "response_period",
+        "basis": "verified",
+        "summary": "Broker's own text: 'With \"Delete after 30 days\" your profiles are hidden at once, and you can log in and cancel within 30 days. With \"Delete permanently now\" everything is erased immediately and cannot be brought back.' FAQ (search-indexed official text) adds that profiles are 'hidden at once and removed permanently after 30 days'. No response time is published for Report-button takedowns.",
+        "source_url": "https://amarporicoy.com/delete-account",
+        "source_license": "Official help page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "identity_verification",
+        "basis": "verified",
+        "summary": "Login with the account's mobile number or e-mail is the verification step; if the user cannot log in, they must reset the password or contact the site from the mobile number or e-mail on the account. No identity document is requested for deletion (uploaded NID/passport/birth-certificate/trade-licence documents exist only for the Blue Verified badge and are deleted with the account).",
+        "source_url": "https://amarporicoy.com/delete-account",
+        "source_license": "Official help page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "data_collected",
+        "basis": "verified",
+        "summary": "Privacy policy (fetched): account data (name, mobile number, hashed password, optional e-mail, gender, date of birth, address, photo), directory profile data (profession/category, area, contact numbers, photo/logo, website, description), optional blood group and last-donation date, blood requests, messages, reviews, job posts/notices, verification documents, bKash/Nagad/Rocket payment sender number and transaction ID, and technical data (IP, browser/device, login sessions, activity logs, view/call/save counts).",
+        "source_url": "https://amarporicoy.com/privacy-policy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "contribution_data_sources",
+        "basis": "verified",
+        "summary": "Profiles are user-submitted; the site's own tagline is 'Contact numbers of people and offices across Bangladesh, listed with their permission.' New profiles are public by default 'unless you choose private' and are shown 'after it has been approved'; an administrator can also flip a profile to private. Third-party services receiving data are named (Qolek SMS, hosting/e-mail providers, Google Fonts/cdnjs/unpkg, OpenStreetMap/Google Maps).",
+        "source_url": "https://amarporicoy.com/privacy-policy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "recurrence",
+        "basis": "verified",
+        "summary": "Documented retention after deletion: activity logs 'have no fixed end date... may remain after your account is deleted' (can include name, mobile number, IP); reports the user sent may also remain; database backups keep the newest 10 and deleted data can persist until replaced; a team member's 'Our Team' entry may remain until asked to remove it. A single profile deleted on the site can be restored for 30 days before permanent removal.",
+        "source_url": "https://amarporicoy.com/delete-account",
+        "source_license": "Official help page (factual reference)",
+        "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "representative_requests",
+        "basis": "unknown",
+        "summary": "Whether an authorised representative may request deletion of someone else's account or listing is not stated; the only documented third-party route is the Report button on the profile or contacting the site.",
+        "source_url": "https://amarporicoy.com/privacy-policy",
+        "source_license": "Official privacy policy (factual reference)",
+        "checked_at": "2026-12-27"
+      }
+    ]
   }
 ]

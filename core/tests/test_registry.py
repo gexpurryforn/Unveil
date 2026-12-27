@@ -303,7 +303,7 @@ class TestedBasisAndResearchedSeedTests(TestCase):
 
     def test_researched_seed_file_loads_five_brokers(self):
         created, _ = import_brokers(str(DATA_DIR / "brokers.researched.json"))
-        self.assertEqual(created, 5)
+        self.assertEqual(created, 10)
         spokeo = Broker.objects.get(slug="spokeo")
         self.assertEqual(
             [c["channel"] for c in spokeo.submission_channels], ["web_form"]

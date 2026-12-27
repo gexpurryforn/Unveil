@@ -65,7 +65,12 @@ class Broker(models.Model):
         "verified/sourced/tested/inferred/unknown.",
     )
     verification_notes = models.TextField(blank=True)
-    requires_identity_document = models.BooleanField(default=False)
+    requires_identity_document = models.BooleanField(
+        null=True,
+        default=None,
+        help_text="Whether an identity document is required for removal. "
+        "null = unknown/not established (never assume false).",
+    )
     parent_company = models.CharField(max_length=200, blank=True)
     source_url = models.URLField(blank=True)
     source_license = models.CharField(max_length=120, blank=True)
