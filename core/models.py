@@ -438,3 +438,53 @@ class RemovalRequest(models.Model):
 
     def __str__(self):
         return f"{self.broker.slug} [{self.state}]"
+
+
+class SubmissionAttempt(models.Model):
+    """One execution of a submission adapter for a removal request.
+
+    An attempt is created *before* any network I/O so a crashed worker can
+    be reconciled against a known row; ``idempotency_key`` makes replay
+    safe. ``evidence`` is redacted and audit-safe — never profile payloads
+    or raw identity data.
+    """
+
+    STATE_CHOICES = [
+        ("prepared", "Prepared"),          # manual package rendered, not yet confirmed
+        ("confirmed", "Confirmed"),        # user confirmed a manual submission
+        ("sent", "Sent"),                  # adapter reports delivery
+        ("failed", "Failed"),              # exhausted retries
+        ("skipped", "Skipped"),            # channel not implemented / no disclosable fields
+    ]
+
+    removal_request = models.ForeignKey(
+        "RemovalRequest",
+        on_delete=models.CASCADE,
+        related_name="submission_attempts",
+    )
+    channel = models.CharField(max_length=16, choices=RemovalRequest.CHANNEL_CHOICES)
+    idempotency_key = models.CharField(max_length=200, unique=True)
+    state = models.CharField(max_length=16, choices=STATE_CHOICES, default="prepared")
+    delivery_ref = models.CharField(max_length=255, blank=True, default="")
+    error_class = models.CharField(max_length=32, blank=True, default="")
+    attempts = models.PositiveIntegerField(default=0)
+    retryable = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    evidence = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Redacted metadata only — ids/slugs/states/counts, never profile payloads.",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["removal_request", "idempotency_key"],
+                name="one_submission_attempt_per_request_and_idempotency_key",
+            ),
+        ]
+
+    def __str__(self):
+        return f"attempt #{self.pk} {self.channel} [{self.state}]"
