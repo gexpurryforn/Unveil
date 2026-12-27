@@ -20,32 +20,36 @@
     <div class="flex justify-between items-baseline mb-4">
       <h2 class="font-semibold text-ink">Removal requests by state</h2>
     </div>
-    <table class="table">
-      <thead>
-        <tr><th>State</th><th class="text-right">Count</th></tr>
-      </thead>
-      <tbody>
-        {% for state, count in state_counts.items %}
-        <tr>
-          <td>{{ state|title }}</td>
-          <td class="text-right font-medium">{{ count }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <p class="text-muted mt-3">“Broker claims removed” is the broker’s word; “Verified removed” requires an independent re-check.</p>
+    {% if state_rows %}
+      <table class="table">
+        <thead>
+          <tr><th>State</th><th class="text-right">Count</th></tr>
+        </thead>
+        <tbody>
+          {% for label, count in state_rows %}
+          <tr>
+            <td>{{ label }}</td>
+            <td class="text-right font-medium">{{ count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="text-muted mt-3 mb-0">“Broker claims removed” is the broker’s word; “Verified removed” requires an independent re-check.</p>
+    {% else %}
+      <p class="text-muted mb-0">No removal requests yet</p>
+    {% endif %}
   </div>
 
   <div class="mt-6">
     <h2 class="font-semibold text-ink mb-3">What to do next</h2>
     <div class="flex flex-col sm:flex-row gap-3">
       {% if not profiles_count %}
-        <a href="{% url 'profile-create' %}" class="btn btn-primary flex-1 sm:flex-auto">Create an identity profile</a>
+        <a href="{% url 'profile-create' %}" class="btn btn-primary">Create an identity profile</a>
       {% elif not exposures_count %}
-        <a href="{% url 'discovery-scan-form' %}" class="btn btn-primary flex-1 sm:flex-auto">Start a discovery scan</a>
+        <a href="{% url 'discovery-scan-form' %}" class="btn btn-primary">Start a discovery scan</a>
       {% else %}
-        <a href="{% url 'discovery-scan-form' %}" class="btn btn-primary flex-1 sm:flex-auto">Run a new scan</a>
-        <a href="{% url 'removal-request-list' %}" class="btn btn-secondary flex-1 sm:flex-auto">Review removal requests</a>
+        <a href="{% url 'discovery-scan-form' %}" class="btn btn-primary">Run a new scan</a>
+        <a href="{% url 'removal-request-list' %}" class="btn btn-secondary">Review removal requests</a>
       {% endif %}
     </div>
     <p class="text-sm text-muted mt-4"><a href="{% url 'broker-list' %}" class="text-accent">Browse the broker directory &rarr;</a></p>

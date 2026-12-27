@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.db.models import Count, Q
@@ -52,8 +53,15 @@ def dashboard(request):
     )
     for row in rows:
         state_counts[row["state"]] = row["n"]
+    labels = dict(RemovalRequest.STATE_CHOICES)
+    state_rows = [
+        (labels.get(state, state), count)
+        for state, count in state_counts.items()
+        if count
+    ]
     context = {
         "state_counts": state_counts,
+        "state_rows": state_rows,
         "profiles_count": profiles_for(request.user).count(),
         "exposures_count": Exposure.objects.filter(
             profile__owner=request.user
@@ -74,10 +82,16 @@ def broker_list(request):
     category = request.GET.get("category", "").strip()
     if category:
         brokers = brokers.filter(category=category)
+    page_obj = Paginator(brokers, 25).get_page(request.GET.get("page"))
     return render(
         request,
         "core/broker_list.html",
-        {"brokers": brokers, "query": query, "category": category},
+        {
+            "brokers": page_obj,
+            "page_obj": page_obj,
+            "query": query,
+            "category": category,
+        },
     )
 
 

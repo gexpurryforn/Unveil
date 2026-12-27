@@ -2,22 +2,85 @@
 
 {% block content %}
   <section class="hero">
-    <div class="scene" aria-hidden="true"></div>
-    <div class="container content">
-      <h1>Personal data removal, without the subscription.</h1>
-      <p class="text-lg text-muted mt-3 max-w-xl">
-        Discover where your personal information is exposed, submit broker
-        opt-out and deletion requests, track progress against legal deadlines,
-        and verify removals — free, open source, and self-hostable.
-      </p>
-      <div class="cta">
-        <a href="{% url 'signup' %}" class="btn btn-primary btn-lg">Create your account</a>
-        <a href="{% url 'login' %}" class="btn btn-ghost btn-sm">Log in</a>
+    <div class="container">
+      <div class="hero-grid">
+        <div>
+          <h1>Personal data removal, without the subscription.</h1>
+          <p class="text-lg text-muted lede">
+            Find where your personal data is exposed, send broker opt-out
+            requests, track them against legal deadlines, and verify removal.
+            Free, open source, self-hostable.
+          </p>
+          <div class="cta">
+            <a href="{% url 'signup' %}" class="btn btn-primary btn-lg">Create your account</a>
+            <a href="#how-it-works" class="btn btn-secondary btn-lg">See how it works</a>
+          </div>
+        </div>
+
+        <figure class="preview">
+          <figcaption class="sr-only">
+            Illustrative preview of a Unveil discovery scan
+          </figcaption>
+
+          <div class="preview-chrome">
+            <svg class="preview-mark" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+            </svg>
+            <span class="preview-title">Discovery results</span>
+            <span class="preview-meta">Email scan</span>
+          </div>
+
+          <div class="preview-summary">
+            <span class="confirmed-dot" aria-hidden="true"></span>
+            <span><strong>3</strong> findings</span>
+            <span class="preview-sep" aria-hidden="true"></span>
+            <span><strong>12</strong> sources scanned</span>
+          </div>
+
+          <ul class="preview-list">
+            <li class="preview-row">
+              <div>
+                <span class="preview-source">PeopleFinders</span>
+                <span class="preview-type">People search — profile listed</span>
+              </div>
+              <span class="badge badge-corroborated">Corroborated</span>
+            </li>
+            <li class="preview-row is-optional">
+              <div>
+                <span class="preview-source">Whitepages</span>
+                <span class="preview-type">People search — address history</span>
+              </div>
+              <span class="badge badge-sourced">Sourced</span>
+            </li>
+            <li class="preview-row is-optional">
+              <div>
+                <span class="preview-source">Spokeo</span>
+                <span class="preview-type">Data broker — candidate match</span>
+              </div>
+              <span class="badge badge-unverified">Unverified</span>
+            </li>
+          </ul>
+
+          <div class="preview-timeline">
+            <div class="preview-timeline-head">
+              <span>Removal &middot; <strong>PeopleFinders</strong></span>
+              <span class="preview-state">Approved</span>
+            </div>
+            <ol class="steps">
+              <li class="step is-done"><span class="step-dot" aria-hidden="true"></span>Draft</li>
+              <li class="step is-current"><span class="step-dot" aria-hidden="true"></span>Approved</li>
+              <li class="step"><span class="step-dot" aria-hidden="true"></span>Sent</li>
+              <li class="step"><span class="step-dot" aria-hidden="true"></span>Verified</li>
+            </ol>
+          </div>
+        </figure>
       </div>
     </div>
   </section>
 
-  <section class="mt-8">
+  <section class="mt-8" id="how-it-works">
     <div class="container">
       <h2 class="text-lg font-semibold mb-6">How Unveil works</h2>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -49,7 +112,7 @@
     </div>
   </section>
 
-  <section class="mt-8" style="background-color: var(--color-base-50);">
+  <section class="section-tint">
     <div class="container">
       <div class="card p-6">
         <h2 class="text-lg font-semibold mb-4">Privacy by design</h2>
@@ -71,7 +134,7 @@
             Verify the code yourself.
           </li>
         </ul>
-        <p class="text-xs text-muted mt-5">
+        <p class="text-xs text-muted mt-5 mb-0">
           Unveil is a pre-release (0.1.0a1) and is not yet production-ready. See
           our security documentation for known limitations.
         </p>

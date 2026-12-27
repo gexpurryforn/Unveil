@@ -1,6 +1,6 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-27 (0.1.0a1 published; M3 merged; M4a-4c + M4d website + M4e QA done).
+Last updated: 2026-12-27 (0.1.0a1 published; M3 merged; M4a-4c + M4d website + M4e QA + UI defect fixes done).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -129,6 +129,20 @@ default. Not production-ready; no independent audit performed.
   finding dismissal, broker browsing, removal authorization, lifecycle,
   account deletion). Full suite: 182 tests passing; `manage.py check`
   clean.
+- M4e follow-up UI defect fixes (2026-12-27): landing hero rebuilt as
+  an asymmetric split with a code-built product preview (discovery
+  results + removal timeline) instead of a centered stack over a dead
+  empty band, and the looping hero gradient removed; added the two
+  dozen utility classes and two color tokens the templates referenced
+  but the design system never defined (spacing had been collapsing
+  site-wide); fixed the active-nav state (class vs `aria-current`
+  attribute), `.text-right` losing to table-cell specificity, raw
+  state enums on the dashboard, the unpaginated 625-row broker
+  directory, content flush against the sticky header, the
+  `/favicon.ico` 404, and inline styles/dead `#` links in the footer.
+  Also applied the three migrations (0009-0011) that were outstanding
+  in the local dev database. Full suite: 182 tests passing;
+  `manage.py check` clean.
 
 ## Outstanding tasks
 
@@ -181,8 +195,9 @@ cryptography 51.0.1, dj-database-url 3.2.0.
    brokers (Spokeo, BeenVerified, Whitepages, TruthFinder,
    FastPeopleSearch) plus UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR jurisdiction
    records; facts only at their evidence tier, nothing invented.
-2. Review/merge `m4d-website` (M4d + M4e complete; 182 tests green,
-   browser QA done on public pages). Then address M5 assisted web forms.
+2. Review/merge `m4d-website` (M4d + M4e complete; UI defect fixes
+   applied; 182 tests green; browser QA done on public pages and the
+   authenticated shell). Then address M5 assisted web forms.
 3. Decide whether a future release commits a transformed CPPA
    snapshot (terms resolved; currently pipeline-only by design).
 4. Publik HQ listing only after owner approval + sign-in-module

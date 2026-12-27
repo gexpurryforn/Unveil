@@ -56,6 +56,41 @@ All notable changes are documented here. Format follows
   opt-out narratives stored as facts, never inferred channels).
   VT/TX/OR portal research in `docs/research/m2-sources.md`.
 
+### Fixed
+
+- Landing page composition: hero rebuilt as an asymmetric split with a
+  code-built product preview (discovery results plus a removal
+  timeline) instead of a centered stack sitting over a dead empty
+  band. The looping animated gradient was removed, and the headline,
+  lede and actions now share one left edge — `.max-w-xl` was applying
+  `margin: auto` and centering only the lede.
+- Design system gaps: two dozen utility classes used across templates
+  had no CSS at all (`p-4/5/6`, `mt-5`, `mb-0/5`, `space-y-2/3/4`,
+  `items-baseline/start`, `text-right`, `gap-4`, `font-mono`, `py-8`,
+  `inline`, `block`, `sm:flex-*`, `last:border-0`,
+  `border-base-100`), silently collapsing spacing site-wide. Added the
+  missing `--color-ink-600` and `--color-accent-700` tokens, which
+  were referenced but never defined.
+- Active nav state never rendered: templates set `aria-current` as a
+  class while the CSS matched the `aria-current="page"` attribute.
+- `.text-right` lost to `.table th`/`.table td` specificity, so
+  right-aligned count columns stayed left-aligned.
+- Dashboard rendered raw state enums (`Needs_User`,
+  `Broker_Claims_Removed`) through the `title` filter. It now uses the
+  model's display labels, lists only non-zero states, and shows an
+  empty state instead of twelve zero rows.
+- Broker directory rendered all 625 records on a single page; now
+  paginated at 25 per page with controls that preserve the search
+  query.
+- Content sat flush against the sticky header: `main` had no top
+  padding, and `.container`'s `padding` shorthand out-specified a bare
+  `main` rule.
+- `/favicon.ico` returned 404; it now redirects to the SVG icon, so
+  the browser console is clean.
+- Footer and search field used inline styles, now moved into the
+  design system. Footer links pointed at `#` and now target the
+  repository, README and LICENSE.
+
 ## [0.1.0a1] — 2026-12-26
 
 Public pre-release of the M1 foundation plus M2a/M2b registry work.
