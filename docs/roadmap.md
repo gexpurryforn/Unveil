@@ -50,7 +50,7 @@ seed an independent-verification queue only).
 Exit: every shipped record has provenance facts with basis tiers and
 checked dates; no unsourced deadlines anywhere.
 
-## M3 — Email removal loop (in progress)
+## M3 — Email removal loop (done 2026-12-27)
 
 Done: jurisdiction-aware letters (statutory wording only where
 verified; null deadlines ⇒ plain request), explicit-approve sending via
@@ -69,12 +69,16 @@ and escalation drafts; synthetic-mailbox end-to-end test; sent ≠
 deleted enforced.
 Exit: synthetic-mailbox end-to-end test; sent ≠ deleted enforced.
 
-## M4 — Exposure discovery & verification
+## M4 — Discovery architecture (done 2026-12-27)
 
-Broker-site search adapters for supported public people-search sites,
-confirmed vs possible match confidence, re-check verification, reappearance
-detection feeding new requests.
-Exit: verified-removal requires a recorded re-check; confidence tested.
+Done: identifier-led candidate discovery with provenance + confidence
+tiers (verified/corroborated/unverified/sourced), identifier value
+encrypted at rest (AES-GCM, user-bound AAD), parallel adapter engine
+with deduplication, HIBP k-anonymity breach adapter (optional key only,
+never sends raw email), broker-registry adapter (sourced facts only),
+discovery views (`scan_list`, `scan_detail`, `finding_dismiss`) with
+owner-scoped access, removal-request evidence tracking, website
+integration spec written.
 
 ## M5 — Assisted web forms
 

@@ -1,6 +1,6 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-26 (0.1.0a1 published; M3 submission channel in progress).
+Last updated: 2026-12-27 (0.1.0a1 published; M3 merged; M4a-4c done).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -94,8 +94,19 @@ default. Not production-ready; no independent audit performed.
   (preview / approve-and-send, locmem-tested, no real mail sent).
   Researched broker seed: Spokeo, BeenVerified, Whitepages, TruthFinder,
   FastPeopleSearch — documented procedures, basis tiers, nothing tested
-  live (no agent-submitted requests; synthetic data only). Full suite:
-  123 tests passing.
+  live (no agent-submitted requests; synthetic data only).
+- M4a-4c (2026-12-27): Discovery architecture — `DiscoveryScan`/
+  `DiscoveryFinding` models with provenance + confidence tiers
+  (verified/corroborated/unverified/sourced), identifier value encrypted
+  at rest (AES-GCM, user-bound AAD), parallel adapter engine with
+  deduplication, HIBP k-anonymity breach adapter (optional key only,
+  never sends raw email), broker-registry adapter (sourced facts only),
+  discovery views (`scan_list`, `scan_detail`, `finding_dismiss`) with
+  owner-scoped access, removal-request evidence tracking
+  (`RemovalRequest.evidence`, redacted metadata only; verified removal
+  requires evidence ref). Website integration spec written
+  (`docs/superpowers/specs/m4-website-integration-spec.md`). Full suite:
+  149 tests passing.
 
 ## Outstanding tasks
 
@@ -134,20 +145,21 @@ see Known issues) → M4 discovery/verification → M5 assisted web forms
 
 ## Current milestone
 
-M3 — Authorized broker research and removal workflows (M3a submission
-channel done; broker research in progress — Spokeo, BeenVerified,
-Whitepages, TruthFinder, FastPeopleSearch seeded as researched records;
-nothing tested live). `0.1.0a1` published on `main`.
+M4 — Discovery architecture done (M4a-4c); M4b removal-verification
+evidence done; M4c website integration spec done; M4d broker research
+in progress. `0.1.0a1` published on `main`.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
 ## Recommended next actions
 
-1. M3 broker research: primary-source opt-out procedures for the seeded
-   brokers plus UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR jurisdiction records;
-   facts only at their evidence tier, nothing invented.
-2. M4 discovery/verification planning (broker-site search adapters,
-   confirmed vs possible match confidence, re-check verification).
+1. M4 broker research: primary-source opt-out procedures for seeded
+   brokers (Spokeo, BeenVerified, Whitepages, TruthFinder,
+   FastPeopleSearch) plus UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR jurisdiction
+   records; facts only at their evidence tier, nothing invented.
+2. M4d frontend: website integration per
+   `docs/superpowers/specs/m4-website-integration-spec.md` (scan UI,
+   findings review with confidence tiers, dismissal, removal linking).
 3. Decide whether a future release commits a transformed CPPA
    snapshot (terms resolved; currently pipeline-only by design).
 4. Publik HQ listing only after owner approval + sign-in-module

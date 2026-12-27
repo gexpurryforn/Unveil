@@ -8,13 +8,16 @@ All notable changes are documented here. Format follows
 
 ### Added
 
-- M3 submission channel: `submission_channels` on Broker with per-channel
-  provenance (channel/value/basis, verified/sourced/tested/inferred/
-  unknown); `RemovalRequest` approval stamps (`approved_at`/`approved_by`)
-  with DB-enforced single-live-effort per (profile, broker); deletion
-  letter builder with disclosure minimization; jurisdiction-aware
-  deadlines (calendar/working-day units, NZ 20 working days); `send_removal`
-  command (preview / approve-and-send, locmem-tested, no real mail sent).
+- M4 discovery architecture: `DiscoveryScan`/`DiscoveryFinding` models
+  with provenance + confidence tiers (verified/corroborated/unverified/
+  sourced), identifier value encrypted at rest (AES-GCM, user-bound
+  AAD), parallel adapter engine with deduplication, HIBP k-anonymity
+  breach adapter (optional key only, never sends raw email),
+  broker-registry adapter (sourced facts only), discovery views
+  (`scan_list`, `scan_detail`, `finding_dismiss`) with owner-scoped
+  access, removal-request evidence tracking
+  (`RemovalRequest.evidence`, redacted metadata only; verified removal
+  requires evidence ref). Website integration spec written.
 - Researched broker seed: Spokeo, BeenVerified, Whitepages, TruthFinder,
   FastPeopleSearch — documented opt-out procedures with basis tiers;
   nothing tested live, nothing sent by the agent.
@@ -24,6 +27,13 @@ All notable changes are documented here. Format follows
 
 ### Changed
 
+- M3 submission channel: `submission_channels` on Broker with per-channel
+  provenance (channel/value/basis, verified/sourced/tested/inferred/
+  unknown); `RemovalRequest` approval stamps (`approved_at`/`approved_by`)
+  with DB-enforced single-live-effort per (profile, broker); deletion
+  letter builder with disclosure minimization; jurisdiction-aware
+  deadlines (calendar/working-day units, NZ 20 working days); `send_removal`
+  command (preview / approve-and-send, locmem-tested).
 - M2c state-registry operator-export importer (`import_state_registry`
   for VT/TX/OR: atomic, dry-run, per-claim `sourced` facts; Oregon
   opt-out narratives stored as facts, never inferred channels).
