@@ -82,4 +82,6 @@ class RegistryTests(TestCase):
         self.assertIs(adapter_for("api"), adapter)
         from core.submissions.registry import registered_channels
 
-        self.assertEqual(registered_channels(), ["api"])
+        channels = registered_channels()
+        self.assertIn("api", channels)
+        self.assertIn("email", channels)
