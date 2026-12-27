@@ -80,6 +80,26 @@ discovery views (`scan_list`, `scan_detail`, `finding_dismiss`) with
 owner-scoped access, removal-request evidence tracking, website
 integration spec written.
 
+M4d website (done 2026-12-27, branch `m4d-website`): server-rendered UI
+on the existing backend — landing page, dashboard, identity-profile
+CRUD (redacted detail), HTML discovery scans with confidence-tiered
+findings + dismissal, removal requests (create/detail/authorize),
+account settings, and branded auth/password templates.
+
+M4e product QA & visual refinement (done 2026-12-27): unslop design
+pass across all pages, profile list shows field counts not plaintext
+values, `safe_url` link guard, fixed removal-request detail context
+bug, plus 18 end-to-end journey tests. Full suite 182 tests passing.
+
+M4e follow-up UI defect fixes (done 2026-12-27): landing hero rebuilt
+as a split with a code-built product preview (no looping gradient, no
+dead empty band); the design system was missing two dozen utility
+classes and two color tokens that templates already used, so spacing
+had been collapsing site-wide; active-nav state, table right-alignment
+specificity, raw state enums on the dashboard, the unpaginated broker
+directory, header flush, `/favicon.ico` 404 and inline footer styles
+all fixed. Full suite 182 tests passing.
+
 ## M5 — Assisted web forms
 
 Playwright runners per broker with human-in-loop CAPTCHA/identity

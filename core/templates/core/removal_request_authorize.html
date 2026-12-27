@@ -1,0 +1,22 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <div class="card max-w-lg mx-auto">
+    <h2 class="font-semibold text-ink mb-4">Approve removal request</h2>
+    <div class="card p-4 mb-5 border">
+      <p><strong>{{ req.broker.name }}</strong> &mdash; {{ req.profile.label }}</p>
+      <p class="text-sm text-muted">
+        Approving this request marks it as approved. The next step would be to
+        send the actual removal letter to the broker. Nothing is sent without
+        this explicit approval.
+      </p>
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-accent" name="confirm" value="yes" onclick="return confirm('Approve this removal request? Once approved, the request will be queued for sending to the broker.')">
+        Approve request
+      </button>
+      <a href="{% url 'removal-request-detail' req.pk %}" class="btn btn-ghost btn-sm ml-3">Cancel</a>
+    </form>
+  </div>
+{% endblock %}

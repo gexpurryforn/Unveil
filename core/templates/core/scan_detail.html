@@ -1,0 +1,69 @@
+{% extends "core/base.html" %}
+{% load core_tags %}
+
+{% block content %}
+  <div class="card max-w-2xl mx-auto">
+    <div class="flex justify-between items-baseline mb-4">
+      <div>
+        <h2 class="font-semibold text-ink">Discovery results</h2>
+        <div class="text-sm text-muted">
+          Scan {{ scan.identifier_type }}: "{{ scan.identifier_value_hash|truncatechars:20 }}..."
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <a href="{% url 'discovery-scan-form' %}" class="btn btn-ghost btn-sm">New scan</a>
+        <a href="{% url 'dashboard' %}" class="btn btn-ghost btn-sm">Dashboard</a>
+      </div>
+    </div>
+
+    <div class="mt-4">
+      <span class="status-badge status-{{ scan.status|lower }}">{{ scan.status|title }}</span>
+      <span class="text-sm text-muted ml-3">{{ scan.source_count }} source{{ scan.source_count|pluralize }} scanned</span>
+      <span class="text-sm text-muted ml-3">{{ findings|length }} finding{{ findings|length|pluralize }}</span>
+    </div>
+
+    {% if findings %}
+      <div class="mt-5 space-y-3">
+        {% for finding in findings %}
+          {% if not finding.dismissed %}
+            <div class="card p-4 border">
+              <div class="flex justify-between items-start mb-3">
+                <div>
+                  <span class="font-medium text-ink">{{ finding.source }}</span>
+                  <span class="text-xs text-muted ml-2">{{ finding.source_type }}</span>
+                </div>
+                <span class="badge badge-{{ finding.confidence }}">{{ finding.confidence|title }}</span>
+              </div>
+              <p class="text-sm text-ink mb-4">{{ finding.evidence }}</p>
+              <div class="flex gap-2">
+                {% with source=finding.source_url|safe_url %}
+                  {% if source %}
+                    <a href="{{ source }}" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">View source</a>
+                  {% endif %}
+                {% endwith %}
+                {% if finding.removal_request %}
+                  <a href="{% url 'removal-request-detail' finding.removal_request.pk %}" class="btn btn-ghost btn-sm">View removal</a>
+                {% else %}
+                  <button class="btn btn-accent btn-sm" onclick="location.href='{% url 'removal-request-create' %}?broker={{ finding.source }}'">Request removal</button>
+                {% endif %}
+                <form method="post" action="{% url 'discovery-finding-dismiss' finding.pk %}" class="inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="reason" value="dismissed">
+                  <button type="submit" class="btn btn-ghost btn-sm text-bad">Dismiss</button>
+                </form>
+              </div>
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state py-8 mt-5">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.45;"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        </div>
+        <h2>No findings</h2>
+        <p class="text-muted">No exposures were found for this identifier.</p>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

@@ -1,0 +1,181 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <section class="hero">
+    <div class="container">
+      <div class="hero-grid">
+        <div>
+          <h1>Personal data removal, without the subscription.</h1>
+          <p class="text-lg text-muted lede">
+            Find where your personal data is exposed, send broker opt-out
+            requests, track them against legal deadlines, and verify removal.
+            Free, open source, self-hostable.
+          </p>
+          <div class="cta">
+            <a href="{% url 'signup' %}" class="btn btn-primary btn-lg">Create your account</a>
+            <a href="#how-it-works" class="btn btn-secondary btn-lg">See how it works</a>
+          </div>
+        </div>
+
+        <figure class="preview">
+          <figcaption class="sr-only">
+            Illustrative preview of a Unveil discovery scan
+          </figcaption>
+
+          <div class="preview-chrome">
+            <svg class="preview-mark" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+            </svg>
+            <span class="preview-title">Discovery results</span>
+            <span class="preview-meta">Email scan</span>
+          </div>
+
+          <div class="preview-summary">
+            <span class="confirmed-dot" aria-hidden="true"></span>
+            <span><strong>3</strong> findings</span>
+            <span class="preview-sep" aria-hidden="true"></span>
+            <span><strong>12</strong> sources scanned</span>
+          </div>
+
+          <ul class="preview-list">
+            <li class="preview-row">
+              <div>
+                <span class="preview-source">PeopleFinders</span>
+                <span class="preview-type">People search — profile listed</span>
+              </div>
+              <span class="badge badge-corroborated">Corroborated</span>
+            </li>
+            <li class="preview-row is-optional">
+              <div>
+                <span class="preview-source">Whitepages</span>
+                <span class="preview-type">People search — address history</span>
+              </div>
+              <span class="badge badge-sourced">Sourced</span>
+            </li>
+            <li class="preview-row is-optional">
+              <div>
+                <span class="preview-source">Spokeo</span>
+                <span class="preview-type">Data broker — candidate match</span>
+              </div>
+              <span class="badge badge-unverified">Unverified</span>
+            </li>
+          </ul>
+
+          <div class="preview-timeline">
+            <div class="preview-timeline-head">
+              <span>Removal &middot; <strong>PeopleFinders</strong></span>
+              <span class="preview-state">Approved</span>
+            </div>
+            <ol class="steps">
+              <li class="step is-done"><span class="step-dot" aria-hidden="true"></span>Draft</li>
+              <li class="step is-current"><span class="step-dot" aria-hidden="true"></span>Approved</li>
+              <li class="step"><span class="step-dot" aria-hidden="true"></span>Sent</li>
+              <li class="step"><span class="step-dot" aria-hidden="true"></span>Verified</li>
+            </ol>
+          </div>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="mt-8" id="how-it-works">
+    <div class="container">
+      <h2 class="text-lg font-semibold mb-6">How Unveil works</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="card p-5">
+          <h3 class="font-semibold text-ink mb-3">1. Save your identity</h3>
+          <p class="text-sm text-muted">
+            Create an encrypted identity profile with the details brokers use to
+            find your records. Stored with AES-256 encryption — we never see
+            your plaintext data.
+          </p>
+        </div>
+        <div class="card p-5">
+          <h3 class="font-semibold text-ink mb-3">2. Discover exposures</h3>
+          <p class="text-sm text-muted">
+            Run scans to find where your information may appear — data brokers,
+            people-search sites, and breach records. Every result carries its
+            confidence level and provenance.
+          </p>
+        </div>
+        <div class="card p-5">
+          <h3 class="font-semibold text-ink mb-3">3. Request removal</h3>
+          <p class="text-sm text-muted">
+            Submit opt-out and deletion requests to brokers. Approve every
+            request before it goes out. Track from submission to independent
+            verification.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-tint">
+    <div class="container">
+      <div class="card p-6">
+        <h2 class="text-lg font-semibold mb-4">Privacy by design</h2>
+        <ul class="list space-y-4 text-sm text-muted mb-0">
+          <li class="list-item">
+            <strong>Encrypted at rest:</strong> Identity profiles are encrypted
+            with AES-256-GCM and bound to your account.
+          </li>
+          <li class="list-item">
+            <strong>You approve everything:</strong> No removal request is sent
+            without your explicit approval. "Sent" never means "removed."
+          </li>
+          <li class="list-item">
+            <strong>No telemetry:</strong> We never sell or monetize your
+            identity information. No analytics, no tracking.
+          </li>
+          <li class="list-item">
+            <strong>Open source:</strong> AGPL-3.0 licensed. Self-hostable.
+            Verify the code yourself.
+          </li>
+        </ul>
+        <p class="text-xs text-muted mt-5 mb-0">
+          Unveil is a pre-release (0.1.0a1) and is not yet production-ready. See
+          our security documentation for known limitations.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="mt-8">
+    <div class="container">
+      <h2 class="text-lg font-semibold mb-6">Broker coverage</h2>
+      <p class="text-sm text-muted mb-6">
+        Unveil works with any data broker that publishes a removal procedure.
+        The broker directory is community-maintained with per-record provenance
+        so you can see exactly where each record came from.
+      </p>
+      <div class="card p-5">
+        <h3 class="font-semibold text-ink mb-3">Documented brokers</h3>
+        <p class="text-sm text-muted mb-3">
+          The broker directory includes public records from official registries
+          including the California Data Broker Registry (625 brokers) and other
+          public sources. Each record carries its source and license so you can
+          verify the provenance yourself.
+        </p>
+        <p class="text-sm text-muted mb-0">
+          <strong>Covered jurisdictions:</strong> United States, United Kingdom,
+          European Union, Canada, Australia, New Zealand, Brazil, India,
+          Bangladesh, Japan, South Korea — with deadlines and legal requirements
+          sourced from official texts where available.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="mt-8">
+    <div class="container text-center">
+      <h2 class="text-lg font-semibold mb-3">Ready to get started?</h2>
+      <p class="text-sm text-muted mb-5">
+        Create your free account and start discovering where your information
+        is exposed.
+      </p>
+      <a href="{% url 'signup' %}" class="btn btn-primary btn-lg">Create your account</a>
+    </div>
+  </section>
+{% endblock %}

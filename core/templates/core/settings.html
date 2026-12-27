@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <div class="card max-w-lg mx-auto">
+    <h2 class="font-semibold text-ink mb-5">Account settings</h2>
+
+    <div class="card p-4 mb-5 border">
+      <h3 class="font-semibold text-ink mb-3">Account</h3>
+      <div class="space-y-3">
+        <div class="flex justify-between items-baseline">
+          <span class="text-sm text-muted">Username</span>
+          <span class="font-medium text-ink">{{ user.username }}</span>
+        </div>
+        <div class="flex justify-between items-baseline">
+          <span class="text-sm text-muted">Email</span>
+          <span class="font-medium text-ink">{{ user.email|default:"Not set" }}</span>
+        </div>
+        <div class="flex justify-between items-baseline">
+          <span class="text-sm text-muted">Member since</span>
+          <span class="font-medium text-ink">{{ user.date_joined|date:"M d, Y" }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card p-4 mb-5 border">
+      <h3 class="font-semibold text-ink mb-3">Change password</h3>
+      <p class="text-sm text-muted mb-4">Change your account password.</p>
+      <a href="{% url 'password_change' %}" class="btn btn-accent btn-sm">Change password</a>
+    </div>
+
+    <div class="card p-4 mb-0 border">
+      <h3 class="font-semibold text-ink mb-3">Delete account</h3>
+      <p class="text-sm text-muted mb-4">
+        Permanently delete your account and all associated identity profiles.
+        Broker correspondence already sent cannot be recalled.
+      </p>
+      <a href="{% url 'account-delete' %}" class="btn btn-danger btn-sm">Delete account</a>
+    </div>
+  </div>
+{% endblock %}
