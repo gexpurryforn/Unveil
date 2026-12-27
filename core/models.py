@@ -263,6 +263,18 @@ class DiscoveryScan(models.Model):
     started_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
+    identifier_value_encrypted = models.TextField(
+        blank=True,
+        default="",
+        help_text="AES-GCM ciphertext of the identifier value, AAD-bound to "
+        "the owning user. Null/empty for pre-M5 hash-only scans.",
+    )
+    adapter_results = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Per-adapter execution results: [{adapter, ok, error_class, message, duration_ms}]. Redacted.",
+    )
+
     class Meta:
         ordering = ["-started_at"]
 
@@ -270,6 +282,29 @@ class DiscoveryScan(models.Model):
         if self.status in ("completed", "failed") and not self.finished_at:
             self.finished_at = timezone.now()
         super().save(*args, **kwargs)
+
+    def set_identifier_value(self, value: str) -> None:
+        """Encrypt the identifier value, bound to the owning user via AAD."""
+
+        if not self.user_id:
+            raise ValueError("scan user is required before encryption")
+        from .crypto import encrypt_text
+
+        self.identifier_value_encrypted = encrypt_text(
+            value, aad=f"unveil-scan-owner:{self.user_id}".encode("utf-8")
+        )
+
+    def get_identifier_value(self) -> str:
+        """Decrypt the identifier value. Raises if AAD/key mismatch."""
+
+        if not self.identifier_value_encrypted:
+            raise ValueError("scan has no encrypted identifier value")
+        from .crypto import decrypt_text
+
+        return decrypt_text(
+            self.identifier_value_encrypted,
+            aad=f"unveil-scan-owner:{self.user_id}".encode("utf-8"),
+        )
 
     def __str__(self):
         return f"{self.identifier_type} scan ({self.status})"
