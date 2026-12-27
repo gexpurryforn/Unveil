@@ -4,4 +4,4 @@ Adapter modules self-register on import; importing this package makes all
 shipped adapters discoverable through ``core.submissions.registry``.
 """
 
-from .adapters import email  # noqa: F401  (registers EmailSubmissionAdapter)
+from .adapters import email, manual  # noqa: F401  (registers adapters)

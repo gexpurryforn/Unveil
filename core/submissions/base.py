@@ -40,6 +40,8 @@ class SubmissionResult:
     NOT independent confirmation that the broker received or acted on it.
     ``delivery_ref`` is the adapter's own receipt (SMTP Message-ID, API
     receipt id, etc.) or None. ``evidence`` is redacted and audit-safe.
+    ``prepared`` is True when the adapter prepared a package for a manual
+    channel but did not send anything (user confirmation still required).
     """
 
     ok: bool
@@ -47,6 +49,7 @@ class SubmissionResult:
     delivery_ref: str | None
     evidence: dict
     retryable: bool
+    prepared: bool = False
 
 
 class SubmissionAdapter:
