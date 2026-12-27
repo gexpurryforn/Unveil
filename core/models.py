@@ -428,6 +428,13 @@ class RemovalRequest(models.Model):
     channel = models.CharField(
         max_length=16, choices=CHANNEL_CHOICES, default="email"
     )
+    reply_token = models.CharField(
+        max_length=16,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text="Random token stamped on outbound mail to link replies.",
+    )
     state = models.CharField(max_length=32, choices=STATE_CHOICES, default="DRAFT")
     sent_at = models.DateTimeField(null=True, blank=True)
     deadline_at = models.DateTimeField(null=True, blank=True)
@@ -755,3 +762,48 @@ class ScheduledJobManager(models.Manager):
 
 ScheduledJob.objects = ScheduledJobManager()
 ScheduledJob.objects.model = ScheduledJob
+
+
+class InboundMessage(models.Model):
+    """One inbound email classified by the mail pipeline (M5).
+
+    Raw bodies are never stored: the redacted snippet (<=500 chars) and
+    classification are recorded instead. All incoming mail is treated as
+    untrusted; classification alone never establishes independent removal
+    verification.
+    """
+
+    CLASSIFICATION_CHOICES = [
+        ("delivery_failure", "Delivery failure"),
+        ("auto_ack", "Automated acknowledgement"),
+        ("identity_verification_required", "Identity verification required"),
+        ("info_requested", "Additional information requested"),
+        ("processing", "Processing"),
+        ("rejected", "Rejected"),
+        ("removal_confirmed", "Removal confirmed (broker's claim)"),
+        ("ambiguous", "Ambiguous"),
+    ]
+
+    CONFIDENCE_CHOICES = [
+        ("high", "High"),
+        ("low", "Low"),
+    ]
+
+    removal_request = models.ForeignKey(
+        "RemovalRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="inbound_messages",
+    )
+    classification = models.CharField(max_length=32, choices=CLASSIFICATION_CHOICES)
+    confidence = models.CharField(max_length=16, choices=CONFIDENCE_CHOICES)
+    snippet = models.TextField(help_text="Redacted snippet, <=500 chars.")
+    message_id = models.CharField(max_length=255, blank=True, default="")
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-received_at"]
+
+    def __str__(self):
+        return f"inbound #{self.pk} {self.classification} [{self.confidence}]"

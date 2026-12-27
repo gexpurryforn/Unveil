@@ -8,6 +8,7 @@ enforced again at execution time inside ``submit()``.
 
 import socket
 import smtplib
+import secrets
 
 from django.core.mail import EmailMessage
 from django.db import transaction
@@ -69,6 +70,11 @@ class EmailSubmissionAdapter(SubmissionAdapter):
                     retryable=False,
                 )
 
+            # Stamp a reply token for inbound response linking.
+            if not req.reply_token:
+                req.reply_token = secrets.token_urlsafe(8)[:12]
+                req.save(update_fields=["reply_token"])
+
             payload = req.profile.get_payload()
             disclose = [f for f in plan.fields if f in payload and payload[f]]
             if not disclose:
@@ -111,6 +117,7 @@ class EmailSubmissionAdapter(SubmissionAdapter):
                     jurisdiction=req.jurisdiction,
                     disclose_fields=disclose,
                 )
+                subject = f"[UVR-{req.reply_token}] {subject}"
                 email = EmailMessage(
                     subject=subject,
                     body=body,

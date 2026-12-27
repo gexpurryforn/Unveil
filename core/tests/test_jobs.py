@@ -1,11 +1,14 @@
 """Tests for job handlers (M5)."""
 
+from datetime import timedelta
+
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.contrib.auth.models import User
 from django.utils import timezone
 
 from core.models import (
+    AuditEvent,
     Broker,
     DiscoveryScan,
     IdentityProfile,
@@ -16,6 +19,7 @@ from core.models import (
 from core.jobs import (
     discovery_recheck_handler,
     discovery_run_handler,
+    deadline_followup_handler,
     submission_send_handler,
     HANDLERS,
     dispatch,
@@ -28,6 +32,8 @@ from core.jobs import (
 class JobHandlerTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("job-user", password="x")
+        self.user.email = "job-user@example.invalid"
+        self.user.save()
         self.profile = IdentityProfile.objects.create(
             owner=self.user, label="Main"
         )
@@ -213,3 +219,85 @@ class JobHandlerTests(TestCase):
         discovery_recheck_handler(job)
         job.refresh_from_db()
         self.assertEqual(job.status, ScheduledJob.Status.CANCELLED)
+
+    def test_deadline_followup_sends_overdue_reminder_once_per_day(self):
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.eu,
+            channel="email",
+            state="SENT",
+        )
+        req.approved_at = timezone.now()
+        req.approved_by = self.user
+        req.deadline_at = timezone.now() - timedelta(days=1)  # overdue
+        req.next_action_at = timezone.now()
+        req.save()
+
+        job = ScheduledJob.objects.create(
+            job_type="deadline_followup",
+            payload={},
+            dedupe_key="job:deadline:1",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+            owner=self.user,
+        )
+
+        with self.settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+        ):
+            deadline_followup_handler(job)
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.DONE)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("overdue", mail.outbox[0].subject.lower())
+        self.assertNotIn("Synthetic Person", mail.outbox[0].body)  # no identity data
+
+        # Second run same day: no duplicate reminder
+        mail.outbox.clear()
+        job2 = ScheduledJob.objects.create(
+            job_type="deadline_followup",
+            payload={},
+            dedupe_key="job:deadline:2",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+            owner=self.user,
+        )
+        deadline_followup_handler(job2)
+        self.assertEqual(len(mail.outbox), 0)
+        overdue_events = AuditEvent.objects.filter(
+            action="request.overdue", target_type="RemovalRequest", target_id=str(req.pk)
+        )
+        self.assertEqual(overdue_events.count(), 1)
+
+    def test_deadline_followup_not_overdue_no_reminder(self):
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.eu,
+            channel="email",
+            state="SENT",
+        )
+        req.approved_at = timezone.now()
+        req.approved_by = self.user
+        req.deadline_at = timezone.now() + timedelta(days=10)
+        req.next_action_at = timezone.now()
+        req.save()
+
+        job = ScheduledJob.objects.create(
+            job_type="deadline_followup",
+            payload={},
+            dedupe_key="job:deadline:3",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+            owner=self.user,
+        )
+
+        with self.settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+        ):
+            deadline_followup_handler(job)
+
+        self.assertEqual(len(mail.outbox), 0)
+
