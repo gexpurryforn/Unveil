@@ -1,6 +1,6 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-26 (0.1.0a1 published; M2c pipelines done).
+Last updated: 2026-12-26 (0.1.0a1 published; M3 submission channel in progress).
 Read this first in any new session; update after every meaningful change.
 
 ## Mission
@@ -83,12 +83,26 @@ default. Not production-ready; no independent audit performed.
   operator-export importer with alias-mapped headers, atomic/dry-run,
   sourced facts only. No new real broker records committed; population
   from primary pages continues under M2c/M2d. 102 tests.
+- M3 submission channel (2026-12-26): `submission_channels` on Broker
+  (per-channel provenance: channel/value/basis), `RemovalRequest`
+  approval stamps (`approved_at`/`approved_by`) with a DB-enforced
+  single-live-effort constraint per (profile, broker), jurisdiction-aware
+  deletion-letter builder with disclosure minimization (fields disclosed
+  only when explicitly requested), legal deadlines cited only when
+  sourced (null ⇒ plain request), NZ working-day holidays (2026-2027
+  official table), and the `send_removal` management command
+  (preview / approve-and-send, locmem-tested, no real mail sent).
+  Researched broker seed: Spokeo, BeenVerified, Whitepages, TruthFinder,
+  FastPeopleSearch — documented procedures, basis tiers, nothing tested
+  live (no agent-submitted requests; synthetic data only). Full suite:
+  123 tests passing.
 
 ## Outstanding tasks
 
-Roadmap (`docs/roadmap.md`): M2c US-state/global sourcing → M2d
-community review → M3 email loop → M4 discovery →
-M5 web forms → M6 monitoring → M7 hardening/release.
+Roadmap (`docs/roadmap.md`): M3 email removal loop (command done;
+live broker testing blocked pending your own authorized identity —
+see Known issues) → M4 discovery/verification → M5 assisted web forms
+→ M6 monitoring → M7 hardening/release.
 
 ## Known issues
 
@@ -103,25 +117,39 @@ M5 web forms → M6 monitoring → M7 hardening/release.
 - `0.1.0a1` published 2026-12-26 at
   https://github.com/gexpurryforn/Unveil/releases/tag/v0.1.0a1
   (public pre-release; CI green on branch, main, and tag).
-- JP/IN/BD deadlines unset (honest unknowns; see m2-sources.md).
+- JP null-deadline confirmed (APPI "without delay", no fixed days),
+  IN null until 13 May 2027 (DPDP Rules commence), BD enacted
+  (Act No. 63 of 2026, assent 10 Apr 2026) but deadlines unsourced —
+  all three stay honestly null in the seed (see m2-sources.md).
+- NZ modeled as 20 working days (Mon–Fri, national holidays 2026-27
+  table); public holidays otherwise unmodeled — computed dates can
+  differ around holidays (limitation in seed).
 - Pre-release limitations are enumerated in
   `docs/security/threat-model.md` (no throttling/MFA, SMTP-dependent
   reset mail, dev-grade Docker server, etc.). Not production ready.
+- M3 blocker: live broker testing requires YOUR own authorized
+  identity — the agent will not submit synthetic or misrepresented
+  identities to real brokers. Provide access/credentials or a go-ahead
+  for a specific broker test when ready.
 
 ## Current milestone
 
-M2 — Global broker registry (M2a+M2b+M2c pipelines done; record
-population ongoing). `0.1.0a1` published on `main` (tag verified in CI).
+M3 — Authorized broker research and removal workflows (M3a submission
+channel done; broker research in progress — Spokeo, BeenVerified,
+Whitepages, TruthFinder, FastPeopleSearch seeded as researched records;
+nothing tested live). `0.1.0a1` published on `main`.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
 ## Recommended next actions
 
-1. Triage Dependabot PRs (pip + GitHub Actions) on the public repo.
-2. M2c population: per-jurisdiction primary-source broker records
-   (UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR) via operator exports/manual
-   verification queue — facts only at their evidence tier.
+1. M3 broker research: primary-source opt-out procedures for the seeded
+   brokers plus UK/EU/CA/AU/NZ/BR/IN/BD/JP/KR jurisdiction records;
+   facts only at their evidence tier, nothing invented.
+2. M4 discovery/verification planning (broker-site search adapters,
+   confirmed vs possible match confidence, re-check verification).
 3. Decide whether a future release commits a transformed CPPA
    snapshot (terms resolved; currently pipeline-only by design).
 4. Publik HQ listing only after owner approval + sign-in-module
    security review (deferred by decision).
+5. Triage Dependabot PRs (pip + GitHub Actions) on the public repo.

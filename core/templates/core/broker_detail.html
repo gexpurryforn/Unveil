@@ -10,7 +10,17 @@
   <h2>Removal</h2>
   {% if opt_out_url_safe %}<p>Opt-out page: <a href="{{ opt_out_url_safe }}">{{ opt_out_url_safe }}</a></p>{% endif %}
   {% if broker.privacy_email %}<p>Privacy contact: {{ broker.privacy_email }}</p>{% endif %}
-  <p>Channels: {{ broker.removal_channels|join:", "|default:"not documented yet" }}</p>
+  {% if broker.submission_channels %}
+  <p>
+    Channels:
+    {% for ch in broker.submission_channels %}
+      {{ ch.channel }}{% if ch.value %} ({{ ch.value }}){% endif %}
+      {% if not forloop.last %}, {% endif %}
+    {% endfor %}
+  </p>
+  {% else %}
+  <p>Channels: not documented yet</p>
+  {% endif %}
   {% if broker.requires_identity_document %}
   <p><strong>Asks for identity documents</strong> — excluded from automated
      requests by default; you decide case by case.</p>

@@ -25,6 +25,7 @@ from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
 from .audit import record_event
+from .holidays import holidays_for
 
 STATES = [
     "DRAFT",
@@ -80,6 +81,18 @@ ALLOWED_TRANSITIONS = {
 
 VERIFIABLE_FROM = {"ACKNOWLEDGED", "PROCESSING", "BROKER_CLAIMS_REMOVED"}
 OVERDUE_STATES = {"SENT", "ACKNOWLEDGED", "PROCESSING"}
+# States in which a removal effort for (profile, broker) is still live:
+# a new APPROVED effort for the same pair is not allowed while one exists.
+# DRAFT is not live (many drafts may coexist); DENIED, REAPPEARED and the
+# terminal states are closed efforts.
+ACTIVE_STATES = {
+    "APPROVED",
+    "SENT",
+    "ACKNOWLEDGED",
+    "PROCESSING",
+    "NEEDS_USER",
+    "BROKER_CLAIMS_REMOVED",
+}
 FOLLOWUP_CADENCE_DAYS = 30
 REMINDER_LEAD_DAYS = 3
 
@@ -92,17 +105,21 @@ def can_transition(current, new):
     return new in ALLOWED_TRANSITIONS.get(current, set())
 
 
-def _add_deadline_days(sent_at, days, unit):
+def _add_deadline_days(sent_at, days, unit, holiday_calendar=""):
     if unit != "working":
         return sent_at + timedelta(days=days)
-    # Working days: Mon–Fri, request day itself not counted. Public
-    # holidays are NOT modeled (documented limitation) — a computed
-    # working-day deadline can differ from the legal one around holidays.
+    # Working days: Mon–Fri (plus jurisdiction holidays when a calendar
+    # is configured, e.g. NZ national observed dates 2026–2027),
+    # request day itself not counted.
+    from .holidays import holidays_for
+
     current = sent_at
     remaining = days
     while remaining > 0:
         current += timedelta(days=1)
-        if current.weekday() < 5:
+        if current.weekday() < 5 and current.date() not in holidays_for(
+            holiday_calendar, current.year
+        ):
             remaining -= 1
     return current
 
@@ -119,7 +136,8 @@ def compute_deadline(sent_at, jurisdiction):
     if days is None:
         return None
     unit = getattr(jurisdiction, "deadline_unit", "calendar") or "calendar"
-    return _add_deadline_days(sent_at, days, unit)
+    calendar = getattr(jurisdiction, "holiday_calendar", "") or ""
+    return _add_deadline_days(sent_at, days, unit, calendar)
 
 
 def is_overdue(request, now):
@@ -140,7 +158,8 @@ def _check_actor(request, actor):
 def transition(request, new_state, *, verified=False, actor=None, now=None):
     now = now or timezone.now()
     current = request.state
-    _check_actor(request, actor)
+    if actor is not None:
+        _check_actor(request, actor)
     if new_state not in STATES:
         raise InvalidTransition(f"unknown state: {new_state}")
     if new_state == "VERIFIED_REMOVED":
@@ -153,6 +172,25 @@ def transition(request, new_state, *, verified=False, actor=None, now=None):
     elif not can_transition(current, new_state):
         raise InvalidTransition(f"{current} -> {new_state} is not allowed")
 
+    if new_state == "APPROVED":
+        if (
+            actor is not None
+            and type(request).objects.filter(
+                profile=request.profile,
+                broker=request.broker,
+                state__in=ACTIVE_STATES,
+            )
+            .exclude(pk=request.pk)
+            .exists()
+        ):
+            raise InvalidTransition(
+                "an active removal request already exists for "
+                "this profile and broker"
+            )
+        request.approved_at = now
+        request.approved_by = actor
+        request.next_action_at = now  # send promptly; cadence applies
+                                      # to follow-ups after SENT.
     request.state = new_state
     if new_state == "SENT":
         request.sent_at = now
@@ -166,17 +204,16 @@ def transition(request, new_state, *, verified=False, actor=None, now=None):
         else:
             request.next_action_at = now + timedelta(days=FOLLOWUP_CADENCE_DAYS)
     request.save()
-    if actor is not None:
-        record_event(
-            actor,
-            "request.transition",
-            "RemovalRequest",
-            request.pk,
-            {
-                "from_state": current,
-                "to_state": new_state,
-                "broker_slug": request.broker.slug,
-                "jurisdiction_code": request.jurisdiction.code,
-            },
-        )
+    record_event(
+        actor,
+        "request.transition",
+        "RemovalRequest",
+        request.pk,
+        {
+            "from_state": current,
+            "to_state": new_state,
+            "broker_slug": request.broker.slug,
+            "jurisdiction_code": request.jurisdiction.code,
+        },
+    )
     return request

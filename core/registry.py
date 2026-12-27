@@ -110,9 +110,13 @@ def _validate_jurisdiction(record):
     _check_url(record.get("citation_url"), "citation_url", "jurisdiction")
     _check_date(record.get("verified_at"), "verified_at", "jurisdiction")
     _check_date(record.get("next_review_at"), "next_review_at", "jurisdiction")
+    if "holiday_calendar" in record and record["holiday_calendar"] not in ("", "NZ"):
+        raise RegistryError(
+            f"jurisdiction record has invalid holiday_calendar: {record['holiday_calendar']!r}"
+        )
 
 
-_FACT_BASES = {"verified", "sourced", "inferred", "unknown"}
+_FACT_BASES = {"verified", "sourced", "tested", "inferred", "unknown"}
 _FACT_FIELD_RE = re.compile(r"[a-z][a-z0-9_]*")
 
 
@@ -159,23 +163,51 @@ def _validate_broker(record):
     _check_url(record.get("source_url"), "source_url", "broker")
     _check_date(record.get("last_verified_at"), "last_verified_at", "broker")
     _check_date(record.get("next_review_at"), "next_review_at", "broker")
-    for field in ("regions", "removal_channels"):
+    for field in ("regions",):
         if field in record and record[field] is not None:
             value = record[field]
             if not isinstance(value, list) or not all(
                 isinstance(item, str) for item in value
             ):
                 raise RegistryError(f"broker record has invalid {field}: {value!r}")
-    if "requires_identity_document" in record and not isinstance(
-        record["requires_identity_document"], bool
-    ):
-        raise RegistryError("broker record has invalid requires_identity_document")
+    _validate_submission_channels(record.get("submission_channels"), slug)
     if "facts" in record:
         facts = record["facts"]
         if not isinstance(facts, list):
             raise RegistryError(f"broker {slug} facts must be a list")
         for fact in facts:
             _validate_fact(fact, slug)
+
+
+def _validate_submission_channels(channels, slug):
+    if channels is None:
+        return
+    if not isinstance(channels, list):
+        raise RegistryError(
+            f"broker {slug} record has invalid submission_channels: {channels!r}"
+        )
+    for entry in channels:
+        if not isinstance(entry, dict):
+            raise RegistryError(
+                f"broker {slug} submission_channels entry must be an object: {entry!r}"
+            )
+        channel = entry.get("channel")
+        if channel not in {"email", "web_form", "api", "manual"}:
+            raise RegistryError(
+                f"broker {slug} submission_channels has invalid channel: {channel!r}"
+            )
+        if channel in ("email", "web_form", "api"):
+            value = entry.get("value") or ""
+            if not str(value).strip():
+                raise RegistryError(
+                    f"broker {slug} submission_channels channel {channel} "
+                    f"needs a non-empty value"
+                )
+        if entry.get("basis") not in _FACT_BASES:
+            raise RegistryError(
+                f"broker {slug} submission_channels entry has invalid basis: "
+                f"{entry.get('basis')!r}"
+            )
 
 
 JURISDICTION_FIELDS = [
@@ -188,6 +220,7 @@ JURISDICTION_FIELDS = [
     "notes",
     "verified_at",
     "next_review_at",
+    "holiday_calendar",
 ]
 
 BROKER_FIELDS = [
@@ -196,7 +229,7 @@ BROKER_FIELDS = [
     "regions",
     "privacy_email",
     "opt_out_url",
-    "removal_channels",
+    "submission_channels",
     "verification_notes",
     "requires_identity_document",
     "parent_company",
@@ -257,8 +290,10 @@ def import_brokers(path):
             defaults = {f: record[f] for f in BROKER_FIELDS if f in record}
             if "regions" in defaults:
                 defaults["regions"] = defaults["regions"] or []
-            if "removal_channels" in defaults:
-                defaults["removal_channels"] = defaults["removal_channels"] or []
+            if "submission_channels" in defaults:
+                defaults["submission_channels"] = (
+                    defaults["submission_channels"] or []
+                )
             if "requires_identity_document" in defaults:
                 defaults["requires_identity_document"] = bool(
                     defaults["requires_identity_document"]

@@ -1,0 +1,173 @@
+"""Tests for the send_removal management command (M3).
+
+Uses Django's locmem email backend so no real mail is ever sent.
+"""
+
+from datetime import timedelta
+
+from django.core import mail
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from core.models import (
+    Broker,
+    IdentityProfile,
+    Jurisdiction,
+    RemovalRequest,
+)
+
+LOCMEM = {"default": "django.core.mail.backends.locmem.EmailBackend"}
+
+
+def make_user(username="sender"):
+    from django.contrib.auth.models import User
+
+    return User.objects.create_user(username, password="x")
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class SendRemovalPreviewTests(TestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.profile = IdentityProfile.objects.create(
+            owner=self.user, label="Main"
+        )
+        self.profile.set_payload(
+            {"legal_name": "Synthetic Person", "emails": ["synthetic@example.invalid"]}
+        )
+        self.profile.save()
+        self.broker = Broker.objects.create(
+            slug="spokeo",
+            name="Spokeo",
+            privacy_email="privacy@spokeo.invalid",
+            opt_out_url="https://spokeo.invalid/optout",
+            submission_channels=[
+                {
+                    "channel": "email",
+                    "value": "privacy@spokeo.invalid",
+                    "basis": "sourced",
+                }
+            ],
+        )
+        self.eu = Jurisdiction.objects.create(
+            code="EU", name="European Union", law_name="GDPR Art. 17",
+            deadline_days=30, deadline_unit="calendar",
+        )
+        self.india = Jurisdiction.objects.create(
+            code="IN", name="India", law_name="DPDP Act 2023",
+            deadline_days=None,
+        )
+        self.t0 = timezone.now()
+
+    def make_request(self, jurisdiction=None, approve=False):
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=jurisdiction or self.eu,
+            channel="email",
+            state="DRAFT",
+        )
+        if approve:
+            from core.lifecycle import transition
+
+            transition(req, "APPROVED", actor=self.user, now=self.t0)
+        return req
+
+    def test_preview_lists_due_requests_and_sends_nothing(self):
+        req = self.make_request(approve=True)
+        req.next_action_at = self.t0 - timedelta(days=1)
+        req.save()
+        call_command("send_removal", "--preview")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_preview_excludes_requests_without_email_channel(self):
+        broker_no_email = Broker.objects.create(
+            slug="no-email",
+            name="No Email",
+            submission_channels=[
+                {"channel": "web_form", "value": "https://x.invalid", "basis": "sourced"}
+            ],
+        )
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=broker_no_email,
+            jurisdiction=self.eu,
+            channel="web_form",
+            state="APPROVED",
+            next_action_at=self.t0 - timedelta(days=1),
+        )
+        call_command("send_removal", "--preview")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_confirm_required_to_send(self):
+        self.make_request()
+        with self.assertRaisesMessage(
+            CommandError, "Use --preview or pass --confirm to send."
+        ):
+            call_command("send_removal")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_approve_and_send_creates_email_and_audit_event(self):
+        from core.models import AuditEvent
+
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.eu,
+            channel="email",
+            state="DRAFT",
+        )
+        call_command(
+            "send_removal",
+            "--approve-request",
+            str(req.pk),
+            "--confirm",
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("Spokeo", mail.outbox[0].subject)
+        self.assertIn("Synthetic Person", mail.outbox[0].body)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "SENT")
+        self.assertIsNotNone(req.sent_at)
+        self.assertIsNotNone(req.deadline_at)
+        event = AuditEvent.objects.get(
+            action="request.transition", metadata__to_state="SENT"
+        )
+        self.assertEqual(event.metadata["to_state"], "SENT")
+
+    def test_approve_requires_confirm(self):
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.eu,
+            channel="email",
+            state="DRAFT",
+        )
+        with self.assertRaisesMessage(
+            CommandError, "Use --preview or pass --confirm to send."
+        ):
+            call_command("send_removal", "--approve-request", str(req.pk))
+        self.assertEqual(len(mail.outbox), 0)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "DRAFT")
+
+    def test_null_deadline_gets_policy_cadence_then_sends(self):
+        req = self.make_request(jurisdiction=self.india, approve=True)
+        call_command("send_removal", "--confirm")
+        self.assertEqual(len(mail.outbox), 1)
+        req.refresh_from_db()
+        self.assertIsNone(req.deadline_at)
+        expected = self.t0 + timedelta(days=30)
+        self.assertTrue(
+            abs((req.next_action_at - expected).total_seconds()) < 2,
+            f"expected {expected}, got {req.next_action_at}",
+        )
+
+    def test_only_due_requests_are_sent(self):
+        future = self.make_request(approve=True)
+        future.next_action_at = self.t0 + timedelta(days=10)
+        future.save()
+        call_command("send_removal", "--confirm")
+        self.assertEqual(len(mail.outbox), 0)

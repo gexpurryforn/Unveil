@@ -2,6 +2,7 @@ import json
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from .crypto import VaultError, decrypt_text, encrypt_text
 
@@ -24,6 +25,12 @@ class Jurisdiction(models.Model):
     notes = models.TextField(blank=True)
     verified_at = models.DateField(null=True, blank=True)
     next_review_at = models.DateField(null=True, blank=True)
+    holiday_calendar = models.CharField(
+        max_length=16,
+        blank=True,
+        default="",
+        choices=[("", "None"), ("NZ", "New Zealand (national)")],
+    )
 
     def __str__(self):
         return f"{self.code} — {self.law_name}"
@@ -51,7 +58,11 @@ class Broker(models.Model):
     regions = models.JSONField(default=list)
     privacy_email = models.EmailField(blank=True)
     opt_out_url = models.URLField(blank=True)
-    removal_channels = models.JSONField(default=list)
+    submission_channels = models.JSONField(
+        default=list,
+        help_text="List of {channel, value, basis} dicts; basis in "
+        "verified/sourced/tested/inferred/unknown.",
+    )
     verification_notes = models.TextField(blank=True)
     requires_identity_document = models.BooleanField(default=False)
     parent_company = models.CharField(max_length=200, blank=True)
@@ -72,13 +83,16 @@ class BrokerFact(models.Model):
 
     Basis tiers keep epistemic status explicit per claim:
     ``verified`` (checked against a primary source), ``sourced``
-    (taken from the cited source), ``inferred`` (reasoned, not stated),
-    ``unknown`` (not established — never silently upgraded).
+    (taken from the cited source), ``tested`` (exercised end-to-end
+    by Unveil with an authorized identity and auditable outcome),
+    ``inferred`` (reasoned, not stated), ``unknown`` (not established
+    — never silently upgraded).
     """
 
     BASIS_CHOICES = [
         ("verified", "Verified"),
         ("sourced", "Sourced"),
+        ("tested", "Tested"),
         ("inferred", "Inferred"),
         ("unknown", "Unknown"),
     ]
@@ -266,8 +280,37 @@ class RemovalRequest(models.Model):
     sent_at = models.DateTimeField(null=True, blank=True)
     deadline_at = models.DateTimeField(null=True, blank=True)
     next_action_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_removal_requests",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        # One live removal effort per (profile, broker). Terminal states
+        # (withdrawn / closed-no-match / verified-removed) do not block
+        # a future effort for the same pair.
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "broker"],
+                condition=Q(
+                    state__in=[
+                        "APPROVED",
+                        "SENT",
+                        "ACKNOWLEDGED",
+                        "PROCESSING",
+                        "NEEDS_USER",
+                        "BROKER_CLAIMS_REMOVED",
+                    ]
+                ),
+                name="one_active_removal_request_per_profile_and_broker",
+            ),
+        ]
 
     def clean(self):
         super().clean()

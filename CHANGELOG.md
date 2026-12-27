@@ -8,6 +8,22 @@ All notable changes are documented here. Format follows
 
 ### Added
 
+- M3 submission channel: `submission_channels` on Broker with per-channel
+  provenance (channel/value/basis, verified/sourced/tested/inferred/
+  unknown); `RemovalRequest` approval stamps (`approved_at`/`approved_by`)
+  with DB-enforced single-live-effort per (profile, broker); deletion
+  letter builder with disclosure minimization; jurisdiction-aware
+  deadlines (calendar/working-day units, NZ 20 working days); `send_removal`
+  command (preview / approve-and-send, locmem-tested, no real mail sent).
+- Researched broker seed: Spokeo, BeenVerified, Whitepages, TruthFinder,
+  FastPeopleSearch — documented opt-out procedures with basis tiers;
+  nothing tested live, nothing sent by the agent.
+- Jurisdiction research updates: JP (APPI "without delay", no fixed days,
+  null), IN (DPDP rights commence 13 May 2027, null), BD (Act No. 63 of
+  2026 enacted, deadlines unsourced, null), NZ (20 working days).
+
+### Changed
+
 - M2c state-registry operator-export importer (`import_state_registry`
   for VT/TX/OR: atomic, dry-run, per-claim `sourced` facts; Oregon
   opt-out narratives stored as facts, never inferred channels).

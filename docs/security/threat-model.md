@@ -28,8 +28,13 @@ users (spam removal-request volume); future plugin/form automation.
 | Session theft / CSRF | Django sessions, CSRF middleware, secure/HttpOnly cookie flags in prod settings |
 | Weak passwords / credential stuffing | Django PBKDF2 hashing; hosted deployment adds rate limiting + MFA roadmap (M7) |
 | Sensitive data in logs | Audit metadata allowlist redactor (ids/slugs/states/counts only, any nesting); events emitted on lifecycle transitions (with actor) and logins; rule: never log profile payloads, email bodies, passwords; log review in PRs |
-| Request sent without consent | Explicit user approval state before any send; no auto-send defaults |
-| Malicious removal requests / hosted abuse | Per-user send budgets, rate limits, account suspension path (M3/hosted ops) |
+| Request sent without consent | Explicit approval state (`APPROVED`) before any send; `send_removal`
+  requires `--confirm`; no auto-send defaults; single live effort per
+  (profile, broker) enforced at application and database level |
+| Malicious removal requests / hosted abuse | Per-user send budgets, rate limits, account suspension path deferred
+  to M3/hosted ops (documented limitation below) |
+| Disclosure over-reach in letters | Letter builder discloses only caller-selected fields; legal periods
+  cited only when the jurisdiction row sources them |
 | Identity-document over-collection | Brokers flagged `requires_identity_document`; excluded by default (optout lesson); never ask SSN/ID beyond broker's own process |
 | Crypto misuse | AESGCM with fresh random nonce per value and owner-bound AAD; tamper/transplant ⇒ opaque decrypt failure. `v1:` prefix reserves rotation; a keyring is not implemented (see DB-theft row) |
 | Dependency compromise | Pinned requirements, minimal deps, `pip-audit` in CI roadmap |
@@ -72,6 +77,12 @@ Verified against the implementation during the 2026-12-26 fresh review:
   by default — create none unless needed and restrict at the proxy.
 - `Jurisdiction.extension_days` is informational; overdue reminders
   judge at `deadline_days` (a lawful broker extension reads as due).
+- CLI sends (`send_removal`) record audit events with actor NULL
+  (operator not individually identified); per-operator authentication
+  for the CLI is deferred.
+- Per-user send budgets and rate limiting are deferred to M3/hosted
+  operations; a single operator could send many letters in quick
+  succession. Restrict at the reverse proxy until then.
 
 ## Residual risks (accepted/open)
 

@@ -196,6 +196,56 @@ class LifecycleReviewFixTests(TestCase):
         self.assertEqual(event.metadata["to_state"], "APPROVED")
         self.assertEqual(event.metadata["broker_slug"], "example-people-search")
 
+    def test_approval_stamps_actor_and_time(self):
+        req = self.make_request()
+        transition(req, "APPROVED", actor=self.user, now=self.t0)
+        req.refresh_from_db()
+        self.assertEqual(req.approved_at, self.t0)
+        self.assertEqual(req.approved_by, self.user)
+
+    def test_database_constraint_blocks_second_active_row(self):
+        from django.db import IntegrityError
+
+        req1 = self.make_request()
+        transition(req1, "APPROVED", actor=self.user, now=self.t0)
+        # A second live effort for the same (profile, broker) pair cannot
+        # be created while the first effort is active (drafts may coexist).
+        with self.assertRaises(IntegrityError):
+            RemovalRequest.objects.create(
+                profile=self.profile, broker=self.broker,
+                jurisdiction=self.eu, channel="email", state="APPROVED",
+            )
+
+    def test_second_active_request_for_same_pair_is_rejected(self):
+        # Both efforts start in DRAFT (no active effort exists yet), so
+        # both rows can be created; approving the second one is then
+        # blocked by the app-level guard in transition().
+        req1 = self.make_request()
+        req2 = RemovalRequest.objects.create(
+            profile=self.profile, broker=self.broker,
+            jurisdiction=self.eu, channel="email",
+        )
+        transition(req1, "APPROVED", actor=self.user, now=self.t0)
+        with self.assertRaises(InvalidTransition):
+            transition(req2, "APPROVED", actor=self.user, now=self.t0)
+        req2.refresh_from_db()
+        self.assertEqual(req2.state, "DRAFT")
+        # Withdrawing the first effort frees the pair.
+        transition(req1, "WITHDRAWN", actor=self.user, now=self.t0)
+        transition(req2, "APPROVED", actor=self.user, now=self.t0)
+        self.assertEqual(req2.state, "APPROVED")
+
+    def test_withdrawn_request_frees_the_pair(self):
+        req = self.make_request()
+        transition(req, "APPROVED", actor=self.user, now=self.t0)
+        transition(req, "WITHDRAWN", actor=self.user, now=self.t0)
+        req2 = RemovalRequest.objects.create(
+            profile=self.profile, broker=self.broker,
+            jurisdiction=self.eu, channel="email",
+        )
+        transition(req2, "APPROVED", actor=self.user, now=self.t0)
+        self.assertEqual(req2.state, "APPROVED")
+
 
 class WorkingDayDeadlineTests(TestCase):
     """Deadline units (M2b): calendar vs working days stay distinct."""
@@ -232,6 +282,19 @@ class WorkingDayDeadlineTests(TestCase):
         self.assertEqual(
             compute_deadline(self.sent, cal),
             datetime(2026, 12, 26, 10, 0, tzinfo=dt_timezone.utc),  # Saturday
+        )
+
+    def test_nz_working_deadline_skips_observed_holidays(self):
+        from datetime import datetime, timezone as dt_timezone
+
+        nz_cal = Jurisdiction(
+            deadline_days=1, deadline_unit="working", holiday_calendar="NZ"
+        )
+        # Fri 2026-12-25 (Christmas) +1 working day: Sat/Sun skipped,
+        # Mon 2026-12-28 is Boxing Day (observed) → Tue 2026-12-29.
+        self.assertEqual(
+            compute_deadline(self.sent, nz_cal),
+            datetime(2026, 12, 29, 10, 0, tzinfo=dt_timezone.utc),
         )
 
     def test_transition_sets_working_deadline(self):

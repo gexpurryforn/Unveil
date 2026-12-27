@@ -58,6 +58,11 @@ class ProdSettingsTests(SimpleTestCase):
     def test_unknown_env_rejected(self):
         self.reload_expecting_error({"UNVEIL_ENV": "staging"})
 
+    def test_invalid_email_port_rejected_clearly(self):
+        self.reload_expecting_error(
+            {"UNVEIL_ENV": "dev", "UNVEIL_EMAIL_PORT": "not-a-number"}
+        )
+
     def test_prod_rejects_repeated_pattern_secret_key(self):
         self.reload_expecting_error(
             {
