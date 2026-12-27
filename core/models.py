@@ -612,6 +612,19 @@ class ScheduledJob(models.Model):
     def release_job(cls, job_id):
         cls.objects.release_job(job_id)
 
+    @classmethod
+    def cancel_job(cls, job_id):
+        cls.objects.cancel_job(job_id)
+
+    def complete(self, outcome=None):
+        type(self).objects.complete_job(self.pk, outcome)
+
+    def fail(self, error_class, message_redacted):
+        type(self).objects.fail_job(self.pk, error_class, message_redacted)
+
+    def cancel(self):
+        type(self).objects.cancel_job(self.pk)
+
 
 class ScheduledJobManager(models.Manager):
     def create_dedupe(
@@ -690,34 +703,40 @@ class ScheduledJobManager(models.Manager):
         )
 
     def complete_job(self, job_id, outcome=None):
-        self.filter(pk=job_id, status=ScheduledJob.Status.RUNNING).update(
+        self.filter(pk=job_id).update(
             status=ScheduledJob.Status.DONE, finished_at=timezone.now()
         )
 
     def fail_job(self, job_id, error_class, message_redacted):
-        job = self.filter(pk=job_id, status=ScheduledJob.Status.RUNNING).first()
+        job = self.filter(pk=job_id).first()
         if not job:
             return
         job.attempts += 1
         job.last_error = f"{error_class}: {message_redacted}"[:500]
-        if job.attempts >= job.max_attempts:
+        if error_class == "permanent" or job.attempts >= job.max_attempts:
             job.status = ScheduledJob.Status.FAILED
             job.finished_at = timezone.now()
         else:
             job.status = ScheduledJob.Status.PENDING
             job.locked_at = None
             job.locked_by = ""
-            from django.utils import timezone as _tz
-
             backoff_seconds = min(2 ** job.attempts * 10, 3600)
-            job.run_at = _tz.now() + timezone.timedelta(seconds=backoff_seconds)
+            job.run_at = timezone.now() + timezone.timedelta(seconds=backoff_seconds)
         job.save()
 
     def release_job(self, job_id):
-        self.filter(pk=job_id, status=ScheduledJob.Status.RUNNING).update(
+        self.filter(pk=job_id).update(
             status=ScheduledJob.Status.PENDING,
             locked_at=None,
             locked_by="",
+        )
+
+    def cancel_job(self, job_id):
+        self.filter(pk=job_id).update(
+            status=ScheduledJob.Status.CANCELLED,
+            locked_at=None,
+            locked_by="",
+            finished_at=timezone.now(),
         )
 
 

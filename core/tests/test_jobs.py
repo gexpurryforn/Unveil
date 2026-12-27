@@ -1,0 +1,176 @@
+"""Tests for job handlers (M5)."""
+
+from django.core import mail
+from django.test import TestCase, override_settings
+from django.contrib.auth.models import User
+from django.utils import timezone
+
+from core.models import (
+    Broker,
+    DiscoveryScan,
+    IdentityProfile,
+    Jurisdiction,
+    RemovalRequest,
+    ScheduledJob,
+)
+from core.jobs import (
+    discovery_run_handler,
+    submission_send_handler,
+    HANDLERS,
+    dispatch,
+)
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+)
+class JobHandlerTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("job-user", password="x")
+        self.profile = IdentityProfile.objects.create(
+            owner=self.user, label="Main"
+        )
+        self.profile.set_payload(
+            {"legal_name": "Synthetic Person", "emails": ["synthetic@example.invalid"]}
+        )
+        self.profile.save()
+        self.broker = Broker.objects.create(
+            slug="spokeo",
+            name="Spokeo",
+            privacy_email="privacy@spokeo.invalid",
+            submission_channels=[
+                {
+                    "channel": "email",
+                    "value": "privacy@spokeo.invalid",
+                    "basis": "sourced",
+                }
+            ],
+        )
+        self.eu = Jurisdiction.objects.create(
+            code="EU", name="European Union", law_name="GDPR Art. 17",
+            deadline_days=30, deadline_unit="calendar",
+        )
+
+    def make_scan(self):
+        scan = DiscoveryScan.objects.create(
+            user=self.user,
+            identifier_type="email",
+            identifier_value_hash="x" * 64,
+            status="pending",
+        )
+        scan.set_identifier_value("synthetic@example.invalid")
+        scan.save()
+        return scan
+
+    def make_request(self, state="APPROVED", channel="email"):
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.eu,
+            channel=channel,
+            state=state,
+        )
+        if state == "APPROVED":
+            req.approved_at = timezone.now()
+            req.approved_by = self.user
+            req.save()
+        return req
+
+    def test_discovery_run_handler_completes_scan_and_job(self):
+        scan = self.make_scan()
+        job = ScheduledJob.objects.create(
+            job_type="discovery_run",
+            payload={"scan_id": scan.pk},
+            dedupe_key="job:discovery:1",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        discovery_run_handler(job)
+        job.refresh_from_db()
+        scan.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.DONE)
+        self.assertEqual(scan.status, "completed")
+        adapters = {r["adapter"] for r in scan.adapter_results}
+        self.assertEqual(adapters, {"haveibeenpwned", "broker-registry"})
+        # Every adapter produced a result (ok or classified failure) — none
+        # silently swallowed. SQLite dev may lock the broker table in a
+        # worker thread; that's a captured transient failure, not a crash.
+        self.assertEqual(len(scan.adapter_results), 2)
+        self.assertTrue(all("ok" in r and "error_class" in r for r in scan.adapter_results))
+
+    def test_discovery_run_handler_missing_scan_cancels_job(self):
+        job = ScheduledJob.objects.create(
+            job_type="discovery_run",
+            payload={"scan_id": 99999},
+            dedupe_key="job:discovery:missing",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        discovery_run_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.CANCELLED)
+
+    def test_submission_send_email_sends_and_transitions(self):
+        req = self.make_request("APPROVED", "email")
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:1",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        job.refresh_from_db()
+        req.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.DONE)
+        self.assertEqual(req.state, "SENT")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("Spokeo", mail.outbox[0].subject)
+
+    def test_submission_send_manual_prepares_without_sending(self):
+        req = self.make_request("APPROVED", "manual")
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:manual",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        job.refresh_from_db()
+        req.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.DONE)
+        self.assertEqual(req.state, "APPROVED")  # not transitioned
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_submission_send_missing_request_cancels_job(self):
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": 99999},
+            dedupe_key="job:submit:missing",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.CANCELLED)
+
+    def test_unknown_job_type_fails_permanent(self):
+        job = ScheduledJob.objects.create(
+            job_type="no_such_type",
+            payload={},
+            dedupe_key="job:unknown:1",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        dispatch(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.FAILED)
+        self.assertIn("no handler", job.last_error)
+
+    def test_registry_contains_expected_handlers(self):
+        self.assertIn("discovery_run", HANDLERS)
+        self.assertIn("submission_send", HANDLERS)
+        self.assertIn("email_poll", HANDLERS)
+        self.assertIn("deadline_followup", HANDLERS)
+        self.assertIn("verification_check", HANDLERS)
