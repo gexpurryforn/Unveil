@@ -1,8 +1,10 @@
 # M8 Design — Real IMAP Mailbox Integration
 
 Date: 2026-12-28
-Status: revised after builder review; owner rulings incorporated —
-pending final approval
+Status: **approved** (owner operating rules, 2026-12-28: proceed
+end-to-end without further approval gates). Post-approval corrections
+folded in: UID bootstrap semantics (§5.7.1, §8, §9) and provider
+revocation reality (§4.6, §7.2, §10).
 Branch: `m8-imap-integration` (from `main` @ `5a03f59`)
 
 ## 1. Intent & why
@@ -150,6 +152,37 @@ treated as untrusted (broker claims ≠ verification). The subject reply
 token `[UVR-<token>]` is the primary link (unforgeable without knowing
 the token); threading is the fallback. Tests cover forged headers.
 
+### 4.6 Token revocation reality (verified 2026-12-28, authoritative sources)
+
+- **Google: official revocation endpoint exists.** `POST
+  https://oauth2.googleapis.com/revoke` with form parameter `token`
+  (access or refresh). Published in Google's OAuth server discovery
+  metadata (`revocation_endpoint`) and documented at
+  developers.google.com (Google Identity / OAuth web-server flow).
+  HTTP 200 on success (and on already-invalid tokens); revoking an
+  access token that has a corresponding refresh token also revokes the
+  refresh token. Implementation: best-effort call on disconnect
+  (10 s timeout, failures ignored, logged without content). Cannot be
+  live-verified without credentials ⇒ carries the standard
+  *implemented + synthetically tested, not live-verified* label.
+- **Microsoft: no app-callable revocation endpoint for personal
+  accounts.** Verified via Microsoft Learn + Microsoft Q&A (2025):
+  there is no Graph API to revoke consent programmatically for MSA
+  (@outlook.com/@hotmail.com) accounts; `revokeSignInSessions` is
+  admin-only, does not support personal accounts, and would revoke
+  *all* of a user's sessions, not one app's grant; M365 access tokens
+  are not revocable by design (they expire). Users remove app access
+  manually at `account.live.com/consent/Manage`. Consequence: Unveil
+  **must not claim provider-side revocation for Outlook** — disconnect
+  is local credential deletion only, and the UI shows static guidance
+  pointing users to the Microsoft consent-management page.
+- **Design rule:** local credential deletion is always performed and
+  is the guarantee; provider-side revocation is offered only where a
+  provider documents an app-callable endpoint (Google only), is
+  best-effort, and is labeled as such in UI and docs. UI and docs
+  always distinguish "removed Unveil's stored credentials" from
+  "revoked access at the provider".
+
 ## 5. Approaches considered
 
 ### 5.1 OAuth2 scope (owner's decision)
@@ -228,18 +261,27 @@ no longer auto-transition) — owner-confirmed 2026-12-28 (§5.7).
 The owner ruled on the builder review's three owner-facing questions
 and accepted five builder decisions. These are binding on the design:
 
-1. **Initial sync is forward-only.** A new connection's cursor starts
-   at the mailbox's current highest UID — captured via `STATUS` during
-   the trial login, or lazily at the first poll when connect couldn't
-   capture it (unverified/timeout, OAuth callback); either way
-   forward-only, never a sweep. Only mail arriving after connect is
-   processed. No historical
+1. **Initial sync is forward-only; the cursor stores `UIDNEXT`.** At
+   bootstrap (trial login, or the first poll when connect couldn't
+   capture it — unverified/timeout, OAuth callback) the connection
+   stores the server's `UIDNEXT` as its cursor, with the explicit
+   semantics: *the next UID the server will assign*. Sync searches
+   **inclusively from the cursor** (`UID SEARCH UID <cursor>:*`), and
+   after processing a message up to UID U the cursor becomes U+1.
+   Because `UIDNEXT` is one above every existing UID, all pre-existing
+   mail is skipped, while the first message arriving after connect
+   (whose UID equals the stored cursor) **is** fetched. This resolves
+   the off-by-one in the ruling's original wording: storing `UIDNEXT`
+   and searching from `cursor+1` would skip the first post-connect
+   message, contradicting the acceptance requirement that
+   post-connect mail is processed; the inclusive search starting at
+   "last existing UID + 1" is the coherent semantics. No historical
    backfill, no inbox sweep, no header scan of existing mail; broker
    replies that arrived before connect are documented as not
-   processed. Consequence for UIDVALIDITY changes: the cursor resets
-   to the *new* epoch's `UIDNEXT` (forward-only from detection), never
-   a resweep from 0 — mail re-uploaded during a rebuild gap is
-   skipped and the reset is logged.
+   processed. Consequence for UIDVALIDITY changes: the cursor is
+   re-bootstrapped to the *new* epoch's `UIDNEXT` (forward-only from
+   detection), never a resweep from 0 — mail re-uploaded during a
+   rebuild gap is skipped and the reset is logged.
 2. **Minimal review surface.** A read-only "Inbound responses" section
    on each removal-request detail page: classification, confidence,
    received timestamp, redacted snippet. Medium/low confidence never
@@ -275,7 +317,7 @@ and accepted five builder decisions. These are binding on the design:
 | `status` | CharField(16) `active`/`unverified`/`error` | error ⇒ polling stops until user reconnects; unverified ⇒ polls proceed and promote to `active` on first successful sync (§5.7) |
 | `consecutive_auth_failures` | PositiveSmallInt default 0 | ≥3 ⇒ status=error |
 | `uid_validity` | CharField(64) default "" | epoch of last sync |
-| `last_uid` | BigIntegerField default 0 | cursor; **initialized to `UIDNEXT` at connect** (forward-only, §5.7) |
+| `last_uid` | BigIntegerField default 0 | UID cursor, explicit semantics: **the next UID eligible for processing** — `UIDNEXT` at bootstrap, `max processed + 1` after sync (§5.7); searches are inclusive from this value |
 | `last_sync_at` | DateTime null | |
 | `last_sync_status` | CharField(16) `never`/`ok`/`error` | |
 | `last_error` | CharField(500) default "" | **redacted** message only, never exceptions with credentials |
@@ -348,12 +390,16 @@ deployment has no Google/Microsoft OAuth configured").
   the token endpoint; on `invalid_grant` (user revoked / token
   rotated-away) ⇒ `status=error`, `last_error="reauthorization
   required"` — this is the revocation-detection path.
-- Revocation on disconnect: best-effort POST to the provider revoke
-  endpoint (Google `https://oauth2.googleapis.com/revoke`; Microsoft
-  consumer logout/revoke endpoint) with the stored token, 10 s timeout,
-  failures ignored and logged without content; **local ciphertext
-  deletion is the guarantee** — provider-side revocation is best-effort
-  and documented as such.
+- Revocation on disconnect (§4.6): **Google** — best-effort `POST
+  https://oauth2.googleapis.com/revoke` with the stored refresh token
+  (10 s timeout; HTTP 200 = success; failures ignored, logged without
+  content). **Microsoft/Outlook — no provider-side revocation call is
+  made**: Microsoft exposes no app-callable revocation endpoint for
+  personal accounts (§4.6); disconnect is local deletion only, and the
+  UI shows static manual guidance (account.live.com/consent/Manage).
+  **Local ciphertext deletion is always the guarantee**, performed
+  first for every provider; UI and docs distinguish "removed stored
+  credentials" from "revoked at the provider".
 - Tokens are never logged, never placed in job payloads, and error
   paths redact provider responses: only the HTTP status and the
   provider's machine `error` code are stored; free-text
@@ -393,8 +439,10 @@ Behavior:
   `UIDNEXT` initializes the forward-only cursor at connect /
   trial-login time (§5.7).
 - New method `fetch_since(cursor_uid, max_messages=50)` returning
-  `[(uid, headers_dict)]` via `UID SEARCH UID <cursor+1>:*` (bounded,
-  ascending) + per-UID header-only `BODY.PEEK[HEADER.FIELDS (...)]`.
+  `[(uid, headers_dict)]` via `UID SEARCH UID <cursor_uid>:*`
+  (**inclusive** — the cursor is "the next UID eligible for
+  processing", §5.7; bounded, ascending) + per-UID header-only
+  `BODY.PEEK[HEADER.FIELDS (...)]`.
 - New method `fetch_body(uid, max_size_bytes)` — caller checks
   `UID FETCH <uid> (RFC822.SIZE)` first; over-limit UIDs are skipped
   before any body download; otherwise `BODY.PEEK[]`, parsed with
@@ -442,7 +490,8 @@ Per poll, for connection `c` owned by user `u`:
    `confidence == "high"` and a state mapping exists and
    `can_transition` ⇒ `transition(actor=None)` + audit event (existing
    pattern). `removal_confirmed` ⇒ `BROKER_CLAIMS_REMOVED` only.
-7. Advance `c.last_uid` to max processed UID; update
+7. Advance `c.last_uid` to `max processed UID + 1` (next eligible
+   UID; unchanged when nothing was processed); update
    `last_sync_at`/`last_sync_status`/`last_error` (redacted); reset
    `consecutive_auth_failures` on success.
 8. Failure mapping: `AUTHENTICATIONFAILED`/`LOGIN` failure ⇒
@@ -511,8 +560,16 @@ session state + CSRF via the existing middleware):
   PKCE/state in session, redirect to provider.
 - `GET /mailbox/oauth/<provider>/callback/` — validate state, exchange
   code, persist connection, redirect with generic status.
-- `POST /mailbox/<pk>/disconnect/` — best-effort provider revoke +
-  delete row; confirm via existing confirm-button pattern.
+- `POST /mailbox/<pk>/disconnect/` — deletes the row first (local
+  credential erasure is the guarantee, every provider), then
+  best-effort Google-side revocation for Google OAuth connections
+  only (§4.6); Outlook connections get static manual guidance instead
+  (no provider-side claim). Pending `email_poll` jobs for the deleted
+  connection are cancelled (guarded UPDATE); a job already running
+  re-checks the connection and completes as a no-op. Confirm via the
+  existing confirm-button pattern. UI copy always distinguishes
+  "removed Unveil's stored credentials" from "revoked at the
+  provider".
 - Removal-request detail page (`/removal-requests/<pk>/`) gains a
   read-only **Inbound responses** section (owner ruling §5.7):
   classification, confidence, received time, redacted snippet, from
@@ -527,7 +584,10 @@ of messages that reply to a removal request you submitted**; it stores
 the classification and a redacted snippet (emails and phone-like
 numbers scrubbed), never the raw message or attachments; it never
 changes mail flags or moves/deletes mail; you can disconnect and erase
-stored credentials at any time.
+stored credentials at any time — for Google, disconnecting also
+attempts to revoke Unveil's access at Google (best effort); Microsoft
+requires removing the app from your Microsoft account manually, and
+the disconnect screen says so.
 
 Design: existing design-system classes only (`card`, `btn btn-accent`,
 `btn btn-danger`, `text-ink`, `text-muted`, `space-y-3`, ...),
@@ -566,23 +626,41 @@ monkeypatching endpoint constants).
 ### 11.3 Test matrix
 
 - Client: connect/auth (both methods), TLS context defaults, timeouts,
-  bounded max_messages/size, **forward-only first sync (cursor
-  initialized at `UIDNEXT`; pre-connect mail server-asserted never
-  fetched)**, cursor advance across polls, UIDVALIDITY adoption/reset
-  forward-only (new `UIDNEXT`, never a resweep from 0), malformed MIME,
-  header-only fetch for linking, body fetch only when linked,
-  logout/close idempotence, transient-error retry via job.
+  bounded max_messages/size, malformed MIME, header-only fetch for
+  linking, body fetch only when linked, logout/close idempotence,
+  transient-error retry via job.
+- **Forward-only bootstrap suite (owner list, server-asserted):**
+  empty mailbox; mailbox with several existing messages (all skipped);
+  messages arriving after connection (fetched inclusively from the
+  stored `UIDNEXT` cursor); UID gaps (pre-existing gaps never fetched);
+  repeated bootstrap and reconnect (cursor idempotent, no double
+  fetch, UIDVALIDITY re-bootstrap forward-only); **no accidental
+  historical backfill** (server asserts the searched UID range starts
+  at the stored cursor).
 - Pipeline: all 8 classes via synthetic mail; **phishing** (spoofed
   From + removal claim, unlinked ⇒ dropped; linked ⇒ broker-claim only),
   **malformed**, **duplicates** (same UID; same Message-ID new UID),
-  **forged threading headers** (References pointing at another user's
-  delivery_ref ⇒ owner-scope rejects), unlinkable-dropped (server-
-  asserted), low/medium confidence ⇒ no auto-transition, high ⇒
-  transition; `removal_confirmed` never `VERIFIED_REMOVED` (pinned).
+  **forged tokens** (wrong/absent subject token ⇒ no link), **forged
+  threading headers + cross-user association attempts** (References /
+  In-Reply-To pointing at another user's delivery_ref ⇒ owner-scope
+  rejects; sender address or subject alone never links),
+  **unlinkable-dropped in BOTH per-user and operator branches**
+  (server-asserted: no body fetch, no row), first-poll bootstrap via
+  connect/callback, pending-job guard prevents duplicates, transient
+  failure retries a single successor, low/medium confidence ⇒ no
+  auto-transition, high ⇒ transition; `removal_confirmed` never
+  `VERIFIED_REMOVED` (pinned).
 - Security: no credential/token/secret substring in captured logs
-  (`assertLogs` + job `last_error`), AAD transplant fails, rate limit on
-  connect, OAuth callback state validation, CSRF on POSTs, disconnect
-  deletes ciphertext, error-connection stops polling.
+  (`assertLogs` + job `last_error` + audit rows), no message bodies or
+  unrelated correspondence in logs, AAD transplant fails, rate limit on
+  connect, OAuth callback state validation, **callback replay /
+  authorization-code reuse** (single-use state; second callback
+  rejected), CSRF on POSTs, **disconnect semantics** (local ciphertext
+  deletion always; Google ⇒ best-effort revocation call to the
+  synthetic endpoint with the correct token; Microsoft ⇒ **asserted no
+  revocation call is made**; pending jobs cancelled; polling stops),
+  error-connection stops polling, **account deletion cascades**
+  (connections + ciphertext + InboundMessage references).
 - Web: page renders with design-system classes, provider selection,
   instructions per provider, OAuth button hidden when env unset,
   disconnect flow, last-sync display, **trial-login connect paths
