@@ -26,13 +26,12 @@ users (spam removal-request volume); future plugin/form automation.
 | DB/backup theft exposes profiles | AES-256-GCM field encryption, separate master key custody; ciphertext bound to the owning user (AAD); format prefixed `v1:` — key rotation is NOT implemented yet (rotating the master key orphans ciphertext; re-encryption tooling is required before real payloads) |
 | Cross-user data access | Owner-scoped helpers (`profiles_for`/`exposures_for`/`requests_for`) + actor checks on transitions; views login-required; isolation tests. Broker directory is shared reference data, intentionally unscoped |
 | Session theft / CSRF | Django sessions, CSRF middleware, secure/HttpOnly cookie flags in prod settings |
-| Weak passwords / credential stuffing | Django PBKDF2 hashing; hosted deployment adds rate limiting + MFA roadmap (M7) |
+| Weak passwords / credential stuffing | Django PBKDF2 hashing; per-IP + per-account failed-login rate limiting implemented (M7, see `rate-limiting-threat-model.md`); MFA still not implemented |
 | Sensitive data in logs | Audit metadata allowlist redactor (ids/slugs/states/counts only, any nesting); events emitted on lifecycle transitions (with actor) and logins; rule: never log profile payloads, email bodies, passwords; log review in PRs |
 | Request sent without consent | Explicit approval state (`APPROVED`) before any send; `send_removal`
   requires `--confirm`; no auto-send defaults; single live effort per
   (profile, broker) enforced at application and database level |
-| Malicious removal requests / hosted abuse | Per-user send budgets, rate limits, account suspension path deferred
-  to M3/hosted ops (documented limitation below) |
+| Malicious removal requests / hosted abuse | Per-user rate limits on request creation and on submissions/authorizations, plus a per-user pending-job cap (M7); account suspension path still deferred (documented limitation below) |
 | Disclosure over-reach in letters | Letter builder discloses only caller-selected fields; legal periods
   cited only when the jurisdiction row sources them |
 | Identity-document over-collection | Brokers flagged `requires_identity_document`; excluded by default (optout lesson); never ask SSN/ID beyond broker's own process |
@@ -54,8 +53,12 @@ users (spam removal-request volume); future plugin/form automation.
 
 Verified against the implementation during the 2026-12-26 fresh review:
 
-- No login/signup throttling and no MFA. Do not expose an instance
-  publicly without reverse-proxy rate limiting (M7).
+- Login/signup/password-reset throttling and per-user scan/removal/
+  submission rate limiting are implemented (M7, `rate_limit.py`). MFA is
+  not implemented. The limiter is in-memory and single-instance only; for
+  multi-instance deployments or higher assurance, keep a reverse proxy in
+  front and consider a shared limiter backend (interface reserved, not
+  built).
 - Password-reset mail is only delivered when SMTP is configured via
   `UNVEIL_EMAIL_*` settings; otherwise the console/localhost default
   silently goes nowhere.
@@ -80,9 +83,12 @@ Verified against the implementation during the 2026-12-26 fresh review:
 - CLI sends (`send_removal`) record audit events with actor NULL
   (operator not individually identified); per-operator authentication
   for the CLI is deferred.
-- Per-user send budgets and rate limiting are deferred to M3/hosted
-  operations; a single operator could send many letters in quick
-  succession. Restrict at the reverse proxy until then.
+- Per-user rate limiting (scans, removal requests, submissions/
+  authorizations) and a per-user pending-job cap are implemented (M7). A
+  strict per-user *daily* send budget is still not a separate mechanism —
+  hourly sliding windows approximate it, so a determined operator could
+  still send many letters within the hourly caps. MFA and account
+  suspension remain deferred.
 - M5 tick-loop scheduler: no distributed locking beyond the conditional
   UPDATE; concurrent tick processes serialize per job but a long-running
   job blocks that job only (not the whole queue). Job leases (15 min)
@@ -99,8 +105,10 @@ Verified against the implementation during the 2026-12-26 fresh review:
 - M5 discovery: encrypted identifiers are AAD-bound to the owning user;
   cross-user ciphertext transplant fails safely. Pre-M5 hash-only scans
   cannot be rechecked (recheck_unsupported).
-- No per-user daily send cap is enforced in M5 (deferred; architecture
-  reserves the mechanism). Restrict at the reverse proxy until then.
+- Per-user submission/authorization limits and a per-user pending-job cap
+  are enforced (M7). A strict per-user *daily* send budget is still not a
+  separate mechanism (hourly sliding windows approximate it); the
+  architecture reserves the mechanism for a future daily counter.
 
 ## Residual risks (accepted/open)
 
