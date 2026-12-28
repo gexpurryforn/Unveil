@@ -18,6 +18,7 @@ from core.audit import record_event
 from core.lifecycle import STATES, ACTIVE_STATES, transition, can_transition, is_overdue
 from core.mail.classify import classify
 from core.mail.client import ImapClient, RealImapClient
+from core.mail.pipeline import link_message as _link_request
 from core.models import (
     AuditEvent,
     DiscoveryScan,
@@ -158,39 +159,11 @@ def _get_imap_client() -> ImapClient | None:
     )
 
 
-def _link_request(message, owner=None):
-    """Link an inbound message to a removal request via reply token or
-    Message-ID threading. Returns the RemovalRequest or None."""
-
-    # 1. Reply token in subject: [UVR-<token>]
-    subject = str(message.get("Subject", "") or "")
-    m = _TOKEN_RE.search(subject)
-    if m:
-        token = m.group(1)
-        try:
-            req = RemovalRequest.objects.get(reply_token=token)
-            if owner is None or req.profile.owner_id == owner.id:
-                return req
-        except RemovalRequest.DoesNotExist:
-            pass
-
-    # 2. Message-ID threading: In-Reply-To / References -> SubmissionAttempt
-    refs = str(message.get("In-Reply-To", "") or " ") + " " + str(
-        message.get("References", "") or ""
-    )
-    for token in refs.split():
-        token = token.strip("<>")
-        if not token:
-            continue
-        try:
-            attempt = SubmissionAttempt.objects.get(delivery_ref=token)
-            req = attempt.removal_request
-            if owner is None or req.profile.owner_id == owner.id:
-                return req
-        except SubmissionAttempt.DoesNotExist:
-            continue
-
-    return None
+# M8: linking moved to core/mail/pipeline.py so BOTH mailbox paths share
+# one implementation. (The M5 copy here referenced an undefined
+# `_TOKEN_RE` — a latent NameError no test ever exercised; the pipeline
+# defines TOKEN_RE properly and the new tests pin the behavior.) Re-export
+# keeps any existing importers of `_link_request` working.
 
 
 def _classification_to_state(classification):
