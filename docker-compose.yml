@@ -9,6 +9,14 @@ services:
       UNVEIL_MASTER_KEY: "${UNVEIL_MASTER_KEY:?set UNVEIL_MASTER_KEY in .env}"
       UNVEIL_ALLOWED_HOSTS: "${UNVEIL_ALLOWED_HOSTS:-localhost}"
       DATABASE_URL: "sqlite:////app/instance/db.sqlite3"
+      # Optional (M8 mailbox integration): OAuth client credentials for
+      # Gmail/Outlook mailbox connections. Empty = feature hidden for that
+      # provider. See docs/research/m8-imap-research.md.
+      UNVEIL_OAUTH_GOOGLE_CLIENT_ID: "${UNVEIL_OAUTH_GOOGLE_CLIENT_ID:-}"
+      UNVEIL_OAUTH_GOOGLE_CLIENT_SECRET: "${UNVEIL_OAUTH_GOOGLE_CLIENT_SECRET:-}"
+      UNVEIL_OAUTH_MICROSOFT_CLIENT_ID: "${UNVEIL_OAUTH_MICROSOFT_CLIENT_ID:-}"
+      UNVEIL_OAUTH_MICROSOFT_CLIENT_SECRET: "${UNVEIL_OAUTH_MICROSOFT_CLIENT_SECRET:-}"
+      UNVEIL_MAIL_POLL_INTERVAL_MINUTES: "${UNVEIL_MAIL_POLL_INTERVAL_MINUTES:-15}"
     volumes:
       - unveil-data:/app/instance
 

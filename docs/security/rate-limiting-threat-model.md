@@ -40,6 +40,7 @@ compromised account, and (rarely) a malicious hosting operator.
 | 9 | Memory exhaustion | IP rotation | LRU eviction once tracked keys exceed `MAX_TRACKED_KEYS` (10 000) |
 | 10 | Rate-limit identity spoofing | forged `X-Forwarded-For` | XFF honoured only when `UNVEIL_USE_X_FORWARDED_FOR=1`; per-user limits keyed on user id, not IP |
 | 11 | Account enumeration via limits | differing 429s | limit responses are content-independent of account existence; account keys are hashed |
+| 12 | Mailbox-connect flooding (M8) | `/mailbox/connect/`, OAuth start | per-user limit (default 10/hr, `UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR`); each attempt can open an outbound IMAP/HTTPS session, and trial logins are bounded (~10 s) so a dead provider host cannot pin a worker |
 
 ## Architecture
 
@@ -96,8 +97,8 @@ corporate proxies, IPv6 /64 prefixes, spoofed forwarding headers):
      at the I/O layer (outbound HTTP/SMTP timeouts from M5).
 2. **View decorators** (`rate_limit_view`) — per-endpoint limits applied
    to `POST` only, so form pages and health checks stay usable. Applied to
-   signup, scan create/list, removal-request create, authorize, and manual
-   confirm.
+   signup, scan create/list, removal-request create, authorize, manual
+   confirm, and mailbox connect (M8).
 3. **Custom auth views** (`core/auth_views.py`) — `RateLimitedLoginView`
    (per-IP + per-account) and `RateLimitedPasswordResetView` (per-IP),
    wired in `unveil/urls.py` ahead of the stock
@@ -127,6 +128,7 @@ UNVEIL_RATE_LIMIT_PASSWORD_RESET_PER_HOUR  (3)
 UNVEIL_RATE_LIMIT_SCAN_PER_HOUR            (10)
 UNVEIL_RATE_LIMIT_REMOVAL_REQUEST_PER_HOUR (10)
 UNVEIL_RATE_LIMIT_SUBMISSION_PER_HOUR      (20)
+UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR (10)   # M8
 UNVEIL_RATE_LIMIT_GLOBAL_PER_MINUTE        (200)
 UNVEIL_MAX_REQUEST_SIZE                    (1048576)
 UNVEIL_MAX_PENDING_JOBS                    (100)
