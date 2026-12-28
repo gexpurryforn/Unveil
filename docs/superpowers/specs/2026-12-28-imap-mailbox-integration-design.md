@@ -198,11 +198,17 @@ row (classification `ambiguous`, snippet noting the limit) because it
 Current M5 behavior persists an `InboundMessage` for every fetched
 message. New rule per the task's privacy constraints: **unlinkable
 messages are classified in memory, counted in the job log line, and
-dropped — never persisted.** Trade-off accepted by the owner: a broker
-that strips both the subject token and threading refs produces a missed
-reply. Mitigation documented: the token is embedded in the outbound
-subject and the Message-ID is stored on `SubmissionAttempt.delivery_ref`
-at send time, so well-behaved brokers link fine.
+dropped — never persisted.** This is a product-wide rule from the task
+spec ("do not store unrelated correspondence") and therefore applies
+to **both** the per-user and the operator env-var branch: the operator
+branch keeps its client/config path but runs the same pipeline, so its
+persistence behavior changes (existing tests pinning M5
+persist-everything for unlinked mail get updated — called out in the
+commit). Trade-off accepted by the owner: a broker that strips both the
+subject token and threading refs produces a missed reply. Mitigation
+documented: the token is embedded in the outbound subject and the
+Message-ID is stored on `SubmissionAttempt.delivery_ref` at send time,
+so well-behaved brokers link fine.
 
 ### 5.6 Confidence gating (builder call — mine; fixes an M5 inconsistency)
 
@@ -241,6 +247,10 @@ Account deletion cascades (ciphertext gone).
 
 ### 6.2 `InboundMessage` additions
 
+- Formalize `"medium"` in `CONFIDENCE_CHOICES` via the same migration:
+  `classify()` has returned `medium` since M5 while the choices list
+  only offers `high`/`low`; §5.6 makes medium a first-class gating
+  tier, so the model must admit it.
 - `mailbox_connection` FK null SET_NULL related_name=`inbound_messages`
   (history survives disconnect; unlinkable mail never created rows anyway).
 - `source_uid` CharField(32) default "" and `uid_validity` CharField(64)
@@ -254,9 +264,10 @@ Account deletion cascades (ciphertext gone).
 
 ### 6.3 Migration
 
-One migration adding the model + fields. No backfill. Operator env-var
-path (`UNVEIL_IMAP_*`) unchanged and continues to work as a system
-mailbox.
+One migration adding the model + fields (+ the `medium` confidence
+choice, §6.2). No backfill. The operator env-var path
+(`UNVEIL_IMAP_*`) continues to work as a system mailbox with the same
+client/config, but adopts the §5.5 pipeline privacy rules.
 
 ## 7. Authentication & provider adapters
 
@@ -356,8 +367,10 @@ Behavior:
 ## 9. Polling pipeline (per-user)
 
 `email_poll_handler` grows a per-user branch; payload
-`{"connection_id": <pk>}` (ids only — no secrets). Operator env-var
-branch unchanged.
+`{"connection_id": <pk>}` (ids only — no secrets). The operator
+env-var branch keeps its config/client path but runs the **same
+pipeline and privacy rules** (§5.5), so unlinked system-mailbox mail is
+no longer persisted there either.
 
 Per poll, for connection `c` owned by user `u`:
 
@@ -404,6 +417,27 @@ InboundMessage rows. No URLs in mail are fetched, no templates render
 mail content, header values are sanitized (CR/LF stripped) before any
 logging, attachments are ignored entirely (not parsed, not counted
 toward storage).
+
+**Bootstrap & pile-up prevention (builder call, resolves review Q2):**
+the *first* `email_poll` job for a connection is enqueued by the
+connect endpoint / OAuth callback itself (`run_at = now`,
+`owner = connection.user`). The self-reschedule (step 9) uses a unique
+dedupe key derived from the successor's `run_at`
+(`mailpoll:{pk}:{run_at:%Y%m%d%H%M}`), and before enqueuing a
+successor the handler checks whether a pending/running `email_poll`
+job with `payload__connection_id == c.pk` already exists — if so it
+skips. A transient-failed job retries the *same row* via scheduler
+backoff, so the guard prevents double-scheduling alongside it, and the
+unique key prevents the stall-collision a coarse time bucket would
+cause.
+
+**Snippet redaction (builder call, resolves review Q4):** `_snippet`
+currently scrubs email addresses only, while the permission card
+promises phone scrubbing. M8 extends redaction to phone-like digit
+sequences (conservative pattern: optional `+`, 7+ digits with common
+separators) so the promise matches the code; over-redaction of digit
+runs (reference/order numbers) is acceptable for a privacy-first
+product. `core/mail/classify.py` + its tests are in scope (§13).
 
 ## 10. Website — `/mailbox/`
 
@@ -513,7 +547,8 @@ secrets committed; example file uses placeholders.
 ## 13. Deliverables & docs
 
 - Code: `core/mail/{client,providers,oauth,pipeline}.py` (pipeline split
-  out of `core/jobs.py` handler at builder's discretion), models +
+  out of `core/jobs.py` handler at builder's discretion),
+  `core/mail/classify.py` (phone-redaction extension, §9), models +
   migration, views/urls/templates, management-command updates.
 - Tests: §11 matrix.
 - Docs: `docs/research/m8-imap-research.md` (full §4 research with
@@ -537,7 +572,11 @@ secrets committed; example file uses placeholders.
   mock.
 - Migration numbering/naming per repo convention.
 - Any incidental test-assertion updates required by §5.6 confidence
-  gating (must be called out in the commit message).
+  gating and §5.5 operator-branch persistence (must be called out in
+  the commit message).
+- Cleanup: remove the stray duplicate `@register_handler("email_poll")`
+  above `_get_imap_client` in `core/jobs.py` (currently masked by
+  last-wins registration; found during design review).
 
 ## 15. Out of scope / future
 
