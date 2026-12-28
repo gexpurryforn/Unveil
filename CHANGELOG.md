@@ -54,6 +54,24 @@ All notable changes are documented here. Format follows
   pending review. Fictional broker records isolated to test fixtures.
   Full suite: 248 tests passing; `manage.py check` clean. Still
   pre-release; not production ready.
+- M7 security hardening — rate limiting & abuse prevention: sliding-window
+  in-memory rate limiter (`core/rate_limit.py`) with per-IP (hashed) and
+  per-user keying, per-account failed-login counting (failures-only, via
+  the `user_login_failed` signal), and LRU key eviction to bound memory
+  under IP rotation; `RateLimitMiddleware` (global per-IP cap + request-size
+  413 + `Retry-After`/`-RateLimit-*` headers, `/healthz/` exempt) and
+  `SlowRequestLogMiddleware` (observability only); per-endpoint limits on
+  signup, login, password reset, discovery scans, removal-request creation,
+  and submission approval/confirmation; per-user pending-job cap checked
+  before state transition; rate-limited login/password-reset views wired
+  ahead of the stock auth URLs. All limits are environment-configurable with
+  sensible defaults (no Redis, no paid infrastructure); a shared-backend
+  interface is reserved but not built. Privacy: no raw IPs or usernames in
+  limiter state, account existence not leaked through limit responses.
+  Custom test runner isolates limiter state per test. Threat model and
+  deferred gaps documented in `docs/security/rate-limiting-threat-model.md`.
+  Full suite: 281 tests passing; `manage.py check` clean. Still
+  pre-release; not production ready.
 
 ### Changed
 

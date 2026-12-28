@@ -13,3 +13,7 @@ class CoreConfig(AppConfig):
         user_logged_in.connect(
             on_user_logged_in, dispatch_uid="unveil.audit.user_logged_in"
         )
+
+        # Importing the module registers the @receiver rate-limit signal
+        # handlers (failed-login counting) exactly once.
+        from . import signals as _signals  # noqa: F401

@@ -30,6 +30,16 @@ from .models import (
     profiles_for,
     requests_for,
 )
+from .rate_limit import (
+    _limited_response,
+    check_job_limits,
+    check_rate_limit,
+    get_removal_request_limit,
+    get_scan_limit,
+    get_signup_limit,
+    get_submission_limit,
+    rate_limit_view,
+)
 
 
 def healthz(request):
@@ -123,6 +133,17 @@ class SignupView(UserPassesTestMixin, CreateView):
     def test_func(self):
         return not self.request.user.is_authenticated
 
+    def post(self, request, *args, **kwargs):
+        # Per-IP limit on account-creation attempts (anonymous abuse).
+        # Applied before form validation so bot floods are rejected before
+        # any database write. The 429 response is identical regardless of
+        # submission content, leaking nothing about account state.
+        config = get_signup_limit()
+        result = check_rate_limit(request, config)
+        if not result.allowed:
+            return _limited_response(config, result)
+        return super().post(request, *args, **kwargs)
+
     def form_valid(self, form):
         response = super().form_valid(form)
         login(self.request, self.object)
@@ -142,6 +163,7 @@ def delete_account(request):
 
 
 @login_required
+@rate_limit_view(get_scan_limit)
 def scan_list(request):
     if request.method == "GET":
         return render(request, "core/scan_form.html")
@@ -333,6 +355,7 @@ def scan_form(request):
 
 
 @login_required
+@rate_limit_view(get_scan_limit)
 def scan_create(request):
     if request.method != "POST":
         return redirect("discovery-scan-form")
@@ -375,6 +398,7 @@ def removal_request_list(request):
 
 
 @login_required
+@rate_limit_view(get_removal_request_limit)
 def removal_request_create(request):
     if request.method == "POST":
         profile = get_object_or_404(
@@ -407,6 +431,7 @@ def removal_request_create(request):
 
 
 @login_required
+@rate_limit_view(get_submission_limit)
 def removal_request_detail(request, pk):
     removal_request = get_object_or_404(
         RemovalRequest, pk=pk, profile__owner=request.user
@@ -443,20 +468,30 @@ def removal_request_detail(request, pk):
 
 
 @login_required
+@rate_limit_view(get_submission_limit)
 def removal_request_authorize(request, pk):
     removal_request = get_object_or_404(
         RemovalRequest, pk=pk, profile__owner=request.user
     )
     if request.method == "POST":
         if request.POST.get("confirm") == "yes":
+            # Per-user cap on pending jobs: one account cannot monopolize
+            # the scheduler queue (resource protection). Checked before the
+            # state transition so a rejected approval changes nothing.
+            allowed, error = check_job_limits(request.user.pk)
+            if not allowed:
+                return JsonResponse({"error": error}, status=429)
             transition(removal_request, "APPROVED", actor=request.user, now=timezone.now())
             # Enqueue a submission job; the request stays APPROVED until the
             # scheduler (or send_removal --confirm) actually sends it.
+            # owner=request.user makes the job count against the per-user
+            # pending-job cap and cascade on account deletion.
             ScheduledJob.objects.create_dedupe(
                 job_type="submission_send",
                 payload={"request_id": removal_request.pk},
                 dedupe_key=f"submit:{removal_request.pk}:{int(removal_request.approved_at.timestamp())}",
                 run_at=timezone.now(),
+                owner=request.user,
             )
             return redirect("removal-request-detail", pk=removal_request.pk)
         return redirect("removal-request-detail", pk=removal_request.pk)
