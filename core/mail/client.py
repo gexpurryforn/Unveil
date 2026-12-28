@@ -1,12 +1,27 @@
-"""IMAP client abstraction with synthetic test double (M5).
+"""IMAP client abstraction with production client and synthetic double (M5, M8).
 
-Real IMAP access is gated behind UNVEIL_IMAP_* settings and requires
-operator credentials -- out of scope for M5. FakeImap lets us test the
-classification pipeline against handcrafted RFC822 messages.
+M5 shipped the ``ImapClient`` abstraction and the ``FakeImap`` test
+double. M8 upgrades ``RealImapClient`` to production grade (spec:
+docs/superpowers/specs/2026-12-28-imap-mailbox-integration-design.md §8):
+
+- TLS certificate + hostname validation by default
+  (``ssl.create_default_context()``). The ``ssl_context`` parameter exists
+  solely for tests against the synthetic CA — there is no code path that
+  disables verification in production use.
+- Socket timeouts on connect and I/O.
+- XOAUTH2 (OAuth2 bearer) or LOGIN authentication.
+- Read-only production path: ``connect()`` uses EXAMINE and never mutates
+  mailbox state. The legacy ``\\Seen`` workflow (``fetch_unseen`` /
+  ``mark_seen``) keeps read-write SELECT and exists only for the operator
+  env-var mailbox path.
+
+Tests never contact a real IMAP server: the protocol-level fake lives in
+``core/tests/imap_test_server.py``.
 """
 
 import email
 import imaplib
+import re
 import ssl
 from abc import ABC, abstractmethod
 from email.policy import default
@@ -22,26 +37,143 @@ class ImapClient(ABC):
         pass
 
 
+# Header fields fetched for linking decisions (M8 spec §5.4 header-first:
+# unrelated mail bodies are never downloaded).
+LINK_HEADER_FIELDS = (
+    "SUBJECT FROM TO MESSAGE-ID IN-REPLY-TO REFERENCES "
+    "AUTO-SUBMITTED PRECEDENCE STATUS X-DSN-Action"
+)
+
+_STATUS_UIDVALIDITY_RE = re.compile(rb"UIDVALIDITY\s+(\d+)")
+_STATUS_UIDNEXT_RE = re.compile(rb"UIDNEXT\s+(\d+)")
+
+
 class RealImapClient(ImapClient):
-    def __init__(self, host, port, user, password, use_ssl=True):
+    """Production IMAP client (M8). Legacy-compatible constructor.
+
+    ``use_ssl=False`` (plaintext) exists solely for the legacy operator
+    env-var path (explicit ``UNVEIL_IMAP_SSL=false`` opt-in); per-user
+    connections are always constructed with TLS. ``ssl_context`` exists
+    solely for tests against the synthetic CA.
+    """
+
+    def __init__(
+        self,
+        host,
+        port,
+        user,
+        password,
+        use_ssl=True,
+        *,
+        timeout=30,
+        oauth2_token=None,
+        ssl_context=None,
+    ):
         self.host = host
         self.port = port
         self.user = user
         self.password = password
         self.use_ssl = use_ssl
+        self.timeout = timeout
+        self.oauth2_token = oauth2_token
+        self._ssl_context = ssl_context
         self._conn = None
 
-    def _connect(self):
+    # -- connection (production path: read-only) ---------------------------
+
+    def _make_socket(self):
         if self.use_ssl:
-            self._conn = imaplib.IMAP4_SSL(self.host, self.port, ssl_context=ssl.create_default_context())
+            context = self._ssl_context or ssl.create_default_context()
+            return imaplib.IMAP4_SSL(
+                self.host, self.port, ssl_context=context, timeout=self.timeout
+            )
+        return imaplib.IMAP4(self.host, self.port, timeout=self.timeout)
+
+    def _authenticate(self, conn):
+        if self.oauth2_token:
+            bearer = (
+                f"user={self.user}\x01auth=Bearer {self.oauth2_token}\x01\x01"
+            ).encode("utf-8")
+            # imaplib base64-encodes the authenticator's return value
+            # itself (verified against CPython 3.11 _Authenticator.encode).
+            conn.authenticate("XOAUTH2", lambda _challenge: bearer)
         else:
-            self._conn = imaplib.IMAP4(self.host, self.port)
-        self._conn.login(self.user, self.password)
-        self._conn.select("INBOX")
+            conn.login(self.user, self.password)
+
+    def _shutdown_quietly(self, conn):
+        try:
+            conn.shutdown()
+        except Exception:
+            pass
+
+    def connect(self):
+        """Production connect: TLS-validated socket, auth, read-only EXAMINE.
+
+        Raises on auth/socket failure (the job layer classifies errors).
+        On failure ``self._conn`` stays None so ``close()`` remains safe.
+        EXAMINE means the mailbox is never mutated: no \\Seen side effects,
+        no STORE possible (spec §5.3).
+        """
+        if self._conn is not None:
+            return
+        conn = self._make_socket()
+        try:
+            self._authenticate(conn)
+            conn.select("INBOX", readonly=True)
+        except BaseException:
+            self._shutdown_quietly(conn)
+            raise
+        self._conn = conn
+
+    def mailbox_status(self):
+        """Return ``(uid_validity, uid_next)`` via STATUS; degrade to ("", 0).
+
+        Malformed or missing STATUS data never raises — callers treat
+        ("", 0) as "unknown epoch" and adopt forward-only per spec §5.7.
+        """
+        if self._conn is None:
+            self.connect()
+        try:
+            typ, data = self._conn.status("INBOX", "(UIDVALIDITY UIDNEXT)")
+        except Exception:
+            return ("", 0)
+        if typ != "OK" or not data or data[0] is None:
+            return ("", 0)
+        raw = b" ".join(
+            part if isinstance(part, bytes) else b"" for part in data
+        )
+        validity = _STATUS_UIDVALIDITY_RE.search(raw)
+        uid_next = _STATUS_UIDNEXT_RE.search(raw)
+        if not validity or not uid_next:
+            return ("", 0)
+        return (validity.group(1).decode("ascii"), int(uid_next.group(1)))
+
+    def close(self):
+        """Idempotent logout; swallows every socket error."""
+        conn, self._conn = self._conn, None
+        if conn is None:
+            return
+        try:
+            conn.logout()
+        except Exception:
+            pass
+        self._shutdown_quietly(conn)
+
+    # -- legacy \Seen workflow (operator env-var mailbox only) --------------
+
+    def _connect_legacy(self):
+        conn = self._make_socket()
+        try:
+            self._authenticate(conn)
+            conn.select("INBOX")  # read-write: legacy mark_seen needs STORE
+        except BaseException:
+            self._shutdown_quietly(conn)
+            raise
+        self._conn = conn
 
     def fetch_unseen(self, max_messages=50, max_size_bytes=256 * 1024):
         if self._conn is None:
-            self._connect()
+            self._connect_legacy()
         typ, data = self._conn.search(None, "UNSEEN")
         if typ != "OK":
             return []
@@ -55,21 +187,15 @@ class RealImapClient(ImapClient):
             if len(raw) > max_size_bytes:
                 continue
             msg = email.message_from_bytes(raw, policy=default)
-            result.append((uid.decode("utf-8") if isinstance(uid, bytes) else str(uid), msg))
+            result.append(
+                (uid.decode("utf-8") if isinstance(uid, bytes) else str(uid), msg)
+            )
         return result
 
     def mark_seen(self, uid):
         if self._conn is None:
             return
         self._conn.store(uid, "+FLAGS", "\\Seen")
-
-    def close(self):
-        if self._conn is not None:
-            try:
-                self._conn.logout()
-            except Exception:
-                pass
-            self._conn = None
 
 
 class FakeImap(ImapClient):
