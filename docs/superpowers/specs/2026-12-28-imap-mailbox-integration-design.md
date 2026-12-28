@@ -1,0 +1,547 @@
+# M8 Design — Real IMAP Mailbox Integration
+
+Date: 2026-12-28
+Status: draft pending builder review + owner approval
+Branch: `m8-imap-integration` (from `main` @ `5a03f59`)
+
+## 1. Intent & why
+
+M5 shipped the *shape* of the inbound-mail pipeline — an `ImapClient`
+abstraction with a `FakeImap` double, a pure rule-based `classify()`,
+token/threading linking, and an `email_poll` job — but the only "real"
+path is a thin operator-level client driven by `UNVEIL_IMAP_*` env vars
+(one shared mailbox, sequence numbers, no timeouts, silent error
+swallowing, `\Seen` side effects, and every fetched message persisted).
+
+The owner wants a production-capable, **per-user** mailbox integration:
+users connect their own mailbox (Gmail, Outlook, generic IMAP), Unveil
+polls it safely, and only removal-request-relevant mail is processed —
+with raw bodies, unrelated correspondence, and attachments never
+persisted, credentials encrypted with documented key management and
+revocation, and an honest label on what is and is not live-tested.
+
+## 2. Goals / non-goals / anti-goals
+
+**Goals**
+
+- Per-user `MailboxConnection` with provider-specific auth adapters
+  (app passwords where providers allow; full OAuth2 authorization-code
+  + PKCE for Gmail and Outlook — owner picked this scope, option B).
+- Production IMAP client on the preserved `ImapClient` abstraction:
+  TLS certificate validation, socket timeouts, UID-based sync with
+  UIDVALIDITY epochs, bounded retrieval, safe MIME parsing,
+  reconnection/failure handling. Read-only mailbox semantics.
+- Header-first processing: message bodies are downloaded **only** for
+  messages that link to an owner-scoped removal request.
+- Privacy pipeline: unlinkable mail is dropped without persistence;
+  snippets redacted; no attachments; no credentials/tokens in logs.
+- Classification hardening tests: phishing, malformed, duplicates,
+  forged threading headers — on the preserved 8 classes.
+- Website: mailbox connection page in the frozen M4e design system
+  (provider selection, instructions, status, permission explanation,
+  disconnect/revoke, last-sync status, clear errors).
+- Synthetic-only testing: a protocol-level fake IMAP server and a fake
+  OAuth token endpoint. No live mailbox or provider access.
+
+**Non-goals**
+
+- Live testing against real providers or real mailboxes (blocked on
+  owner authorization + a dedicated synthetic test mailbox; remains a
+  documented blocker, exactly as in M5).
+- IDLE / push: rejected (see §4.4). Polling only.
+- Sending mail from the connected mailbox (inbound only).
+- OAuth for arbitrary providers beyond Gmail/Outlook (generic IMAP is
+  app-password/TLS only, honestly labeled).
+- Mailbox-wide search, labels, folders other than INBOX.
+- Key rotation (still unimplemented project-wide; `v1:` prefix reserved).
+
+**Anti-goals**
+
+- Never ask for a user's primary email password (Outlook does not accept
+  one anyway; Gmail app passwords are a 2FA-gated scoped credential).
+- Never let an inbound message drive an action outside the fixed
+  classification→state whitelist.
+- Never silently re-poll a connection in an error state.
+- Never claim a provider's OAuth works "for real" until live-tested;
+  until then the label is *implemented, synthetically tested, not
+  live-verified* (same honesty convention as M6 adapters).
+
+## 3. Constraints
+
+- Stdlib + existing deps only: `imaplib`, `ssl`, `email`, `urllib`,
+  `secrets`, `hashlib`; `cryptography` (already present, for the vault).
+  No new pip packages. No Redis/queues/daemons — the tick-loop
+  scheduler is the only runtime.
+- Preserve `ImapClient` ABC and `FakeImap` (existing tests and the M5
+  pipeline keep working).
+- Preserve the 8 classification classes and the rule
+  `removal_confirmed ⇒ BROKER_CLAIMS_REMOVED` only (never
+  `VERIFIED_REMOVED` from email).
+- Credentials encrypted with `core/crypto.py` AES-256-GCM
+  (`encrypt_text`/`decrypt_text`), AAD-bound to the owning user and
+  connection, mirroring the discovery-identifier pattern.
+- Frozen M4e visual design: new page uses existing design-system
+  classes only (`card`, `btn`, `text-ink`, `text-muted`, spacing).
+- M7 rate limiting applies to new mutating endpoints.
+- No secrets in logs or job payloads; job payloads carry only ids.
+
+## 4. Research findings (summary)
+
+Full write-up ships as `docs/research/m8-imap-research.md` during
+implementation. Key facts that constrain the design (verified
+2026-12-28):
+
+### 4.1 Provider authentication reality
+
+| Provider | App password over IMAP | OAuth2 (XOAUTH2) | Notes |
+|---|---|---|---|
+| Gmail (personal) | ✅ works (requires 2-Step Verification) | ✅ recommended | IMAP always on since Jan 2025 |
+| Google Workspace | ⚠️ legacy passwords dead since 2025-03-14; app passwords remain the exception | ✅ required in practice | admins can further restrict |
+| Outlook.com / Hotmail / Live / MSN | ❌ **dead since 2024-09-16** — Microsoft rejects any password (incl. app passwords) over IMAP | ✅ **only** way in | POP/IMAP disabled by default; user must enable in settings |
+| Generic IMAP (self-hosted, Fastmail, etc.) | ✅ typical | varies | TLS required by policy here |
+
+Consequences: Outlook support **requires** OAuth2; Gmail can ship on
+app passwords immediately with OAuth2 as the preferred path; the UI must
+never present "enter your email password" for Outlook.
+
+### 4.2 XOAUTH2 mechanics
+
+`imaplib.IMAP4_SSL.authenticate("XOAUTH2", authenticator)` where the
+authenticator returns `b"user=<addr>\x01auth=Bearer <token>\x01\x01"`.
+Google: authorize `https://accounts.google.com/o/oauth2/v2/auth`, token
+`https://oauth2.googleapis.com/token`, scope
+`https://www.googleapis.com/auth/gmail.readonly` (sufficient — Unveil
+only reads; readonly also constrains IMAP to read operations).
+Microsoft: `https://login.microsoftonline.com/common/oauth2/v2.0/...`,
+scope `https://outlook.office.com/IMAP.AccessAsUser.All offline_access`
+(`offline_access` required for refresh tokens). Authorization-code +
+PKCE (S256) for both. Per-deployment client id/secret via env vars;
+if unset, that provider's OAuth option is hidden with an operator note.
+
+### 4.3 IMAP sync semantics
+
+Sequence numbers shift when mail is deleted/moved — unusable as a
+cursor. UIDs are stable **within a UIDVALIDITY epoch**; a validity
+change means UIDs were reissued and the cursor must reset. `STATUS
+INBOX (UIDVALIDITY UIDNEXT)` exposes both. Fetching `RFC822` sets
+`\Seen` as a side effect; `BODY.PEEK[...]` and `EXAMINE` (read-only
+select) avoid mutating the user's mailbox. Unveil must never modify
+mailbox state.
+
+### 4.4 IDLE vs polling
+
+IDLE requires a long-lived connection per mailbox and a resident worker
+— incompatible with the tick-loop scheduler (claim → run → exit, no
+daemons, portable to cron/Task Scheduler). Polling at a configurable
+interval (default 15 min) with UID cursors is the right fit; IDLE is
+documented as a possible future addition behind the same client
+interface.
+
+### 4.5 Threading & forgery
+
+`Message-ID` / `In-Reply-To` / `References` are attacker-controllable.
+Threading is a **linking signal, never a trust signal**: a forged
+thread reference can only attach a message to a request the sender could
+not otherwise affect, and classification of linked mail is already
+treated as untrusted (broker claims ≠ verification). The subject reply
+token `[UVR-<token>]` is the primary link (unforgeable without knowing
+the token); threading is the fallback. Tests cover forged headers.
+
+## 5. Approaches considered
+
+### 5.1 OAuth2 scope (owner's decision)
+
+- **A. App passwords only.** Smallest; Outlook cannot work at all;
+  conflicts with "prioritize secure OAuth2 where practical".
+- **B. App passwords where allowed + full OAuth2 (authorization-code +
+  PKCE) for Gmail & Outlook.** ✅ **Chosen by the owner.** Only option
+  where Outlook works and nobody is asked for a primary password. Costs:
+  consent callback endpoints, token storage/refresh/revocation,
+  per-deployment client registration env vars.
+- **C. OAuth2 without a consent flow (operator pastes tokens).** Less
+  code, awkward UX, still needs token lifecycle.
+
+### 5.2 Client architecture (builder call — mine)
+
+Upgrade `RealImapClient` **in place** (same class name and legacy
+constructor signature `host, port, user, password, use_ssl`, extended
+with optional auth-adapter/token parameters) rather than adding a
+parallel production class. Rationale: one real client to audit; the
+operator env-var path and per-user connections share it; `ImapClient`
+ABC and `FakeImap` untouched. The old client's weaknesses (no timeout,
+sequence numbers, `\Seen` side effects, RFC822-everything) are exactly
+what gets fixed.
+
+### 5.3 Sync strategy (builder call — mine)
+
+**UID cursor + UIDVALIDITY epochs**, not `\Seen` flags. The production
+client opens INBOX with `EXAMINE` (read-only) and never issues `STORE`;
+polls fetch `UID cursor+1:*`. Rationale: never mutates the user's
+mailbox (privacy + safety), stable across other mail clients, and gives
+natural duplicate detection. `FakeImap.mark_seen` stays for the legacy
+operator path and existing tests.
+
+### 5.4 Body-retrieval strategy (builder call — mine)
+
+**Header-first.** Each candidate UID is fetched header-only
+(`BODY.PEEK[HEADER.FIELDS (...)]` for Subject/From/Message-ID/
+In-Reply-To/References/Auto-Submitted/Precedence/Status/X-DSN-Action);
+linking is attempted; **only linked messages** get a size check
+(`RFC822.SIZE`) and body fetch. Rationale: unrelated mail bodies are
+never downloaded — the strongest available privacy property, and it
+bounds bandwidth. Linked-but-oversized mail is persisted as a marker
+row (classification `ambiguous`, snippet noting the limit) because it
+*is* relevant.
+
+### 5.5 Unlinkable mail (accepted with owner)
+
+Current M5 behavior persists an `InboundMessage` for every fetched
+message. New rule per the task's privacy constraints: **unlinkable
+messages are classified in memory, counted in the job log line, and
+dropped — never persisted.** Trade-off accepted by the owner: a broker
+that strips both the subject token and threading refs produces a missed
+reply. Mitigation documented: the token is embedded in the outbound
+subject and the Message-ID is stored on `SubmissionAttempt.delivery_ref`
+at send time, so well-behaved brokers link fine.
+
+### 5.6 Confidence gating (builder call — mine; fixes an M5 inconsistency)
+
+The M5 spec (§8.2) says low-confidence classifications are recorded
+without automatic transitions, but `email_poll_handler` transitions on
+any confidence. This design implements the spec's intent: **only
+`confidence == "high"` triggers automatic state transitions**;
+medium/low are recorded and surface for user review. This slightly
+changes M5 behavior (medium-confidence `processing`/`removal_confirmed`
+no longer auto-transition) — flagged here deliberately so the builder
+review and owner can veto.
+
+## 6. Data model
+
+### 6.1 New: `MailboxConnection`
+
+| Field | Type | Notes |
+|---|---|---|
+| `user` | FK User, CASCADE, related_name=`mailbox_connections` | isolation boundary |
+| `provider` | CharField(16) choices `gmail`/`outlook`/`generic` | drives adapter + host defaults |
+| `email_address` | EmailField | shown masked-ish in UI; not encrypted (needed for LOGIN/XOAUTH2 user=) |
+| `auth_method` | CharField(16) choices `app_password`/`oauth2` | |
+| `secret` | TextField | `v1:` ciphertext: app password, or JSON token bundle `{access_token, refresh_token, expires_at, scope}` for oauth2. AAD = `b"mailbox:<user_id>:<conn_id>"` |
+| `imap_host`, `imap_port` | CharField(255)/int null | overrides for `generic`; else from provider adapter |
+| `status` | CharField(16) `active`/`error` | error ⇒ polling stops until user reconnects |
+| `consecutive_auth_failures` | PositiveSmallInt default 0 | ≥3 ⇒ status=error |
+| `uid_validity` | CharField(64) default "" | epoch of last sync |
+| `last_uid` | BigIntegerField default 0 | cursor |
+| `last_sync_at` | DateTime null | |
+| `last_sync_status` | CharField(16) `never`/`ok`/`error` | |
+| `last_error` | CharField(500) default "" | **redacted** message only, never exceptions with credentials |
+| `created_at`/`updated_at` | auto | |
+
+`Meta`: `unique_together (user, email_address)`; ordering `-created_at`.
+Account deletion cascades (ciphertext gone).
+
+### 6.2 `InboundMessage` additions
+
+- `mailbox_connection` FK null SET_NULL related_name=`inbound_messages`
+  (history survives disconnect; unlinkable mail never created rows anyway).
+- `source_uid` CharField(32) default "" and `uid_validity` CharField(64)
+  default "" — provenance for dedupe/audit.
+- Duplicate detection: (a) UID cursor makes same-UID refetch impossible
+  within an epoch; (b) before persisting a linked message with a
+  non-empty `Message-ID`, check for an existing row with the same
+  `(mailbox_connection, message_id)` and skip. App-level check is
+  sufficient because per-connection polls are serialized by dedupe keys
+  (concurrent same-window overlap is tolerated and harmless).
+
+### 6.3 Migration
+
+One migration adding the model + fields. No backfill. Operator env-var
+path (`UNVEIL_IMAP_*`) unchanged and continues to work as a system
+mailbox.
+
+## 7. Authentication & provider adapters
+
+### 7.1 `core/mail/providers.py`
+
+Declarative `ProviderAdapter` registry (small dict, no plugin system):
+
+- `gmail`: host `imap.gmail.com:993`, auth methods
+  `app_password` + `oauth2`, scopes/ endpoints per §4.2, instruction
+  text (app password requires 2-Step Verification; link to Google
+  account app-passwords page as text, no live fetch).
+- `outlook`: host `outlook.office365.com:993`, auth method `oauth2`
+  **only**; instructions explain IMAP must be enabled in Microsoft
+  account settings and that passwords/app passwords are not accepted.
+- `generic`: user-supplied host/port (TLS-only, port ≥ 993 default),
+  auth method `app_password` (labeled "password or app password —
+  never your primary account password if the provider offers app
+  passwords").
+
+If OAuth client env vars are unset for a provider, the website hides
+that provider's OAuth button and shows an operator note ("this
+deployment has no Google/Microsoft OAuth configured").
+
+### 7.2 `core/mail/oauth.py`
+
+- Consent start: build authorize URL (authorization_code + PKCE S256 +
+  `state` + `offline_access` where required); PKCE verifier, state,
+  user id, and redirect URI stored in the **user's session**
+  (double-submit: state param must match session value). No state in
+  DB, no secrets in URLs beyond the standard code flow.
+- Callback: validate state, exchange code at the token endpoint
+  (`urllib`, POST, 15 s timeout, response size-capped), extract tokens,
+  store encrypted (§6.1), create/refresh the `MailboxConnection`,
+  redirect to `/mailbox/` with a generic success/error message.
+- Refresh: before a poll, if `expires_at` ≤ now + 120 s, refresh via
+  the token endpoint; on `invalid_grant` (user revoked / token
+  rotated-away) ⇒ `status=error`, `last_error="reauthorization
+  required"` — this is the revocation-detection path.
+- Revocation on disconnect: best-effort POST to the provider revoke
+  endpoint (Google `https://oauth2.googleapis.com/revoke`; Microsoft
+  consumer logout/revoke endpoint) with the stored token, 10 s timeout,
+  failures ignored and logged without content; **local ciphertext
+  deletion is the guarantee** — provider-side revocation is best-effort
+  and documented as such.
+- Tokens are never logged, never placed in job payloads, and error
+  paths redact response bodies (store only HTTP status + provider error
+  `code`, never `error_description` free text beyond 200 chars? — no:
+  store the provider's machine `error` code only).
+
+### 7.3 Key management & revocation behavior (documented)
+
+- Master key: `UNVEIL_MASTER_KEY` (existing vault; prod-enforced
+  strength). Ciphertext AAD binds to user+connection: transplanting a
+  `secret` to another row/user fails decryption (test pins this).
+- Key rotation remains unimplemented project-wide (`v1:` prefix
+  reserved); rotating the master key orphans mailbox secrets exactly as
+  it orphans profile ciphertext — documented in the same place.
+- User-visible revocation: **Disconnect** deletes the row (ciphertext
+  unrecoverable) + best-effort provider-side revoke. Provider-side
+  revocation by the user (Google account permissions / Microsoft
+  account apps) is detected on next refresh/poll (`invalid_grant` /
+  `AUTHENTICATIONFAILED`) and surfaces as `status=error` with a
+  reconnect prompt.
+
+## 8. Production IMAP client (`RealImapClient`, upgraded)
+
+Constructor (legacy-compatible): `RealImapClient(host, port, user,
+password, use_ssl=True, *, timeout=30, oauth2_token=None,
+ssl_context=None)`. `ssl_context=None` ⇒ `ssl.create_default_context()`
+(certificate + hostname validation ON; **no code path disables
+verification** — the `ssl_context` parameter exists solely for tests
+against the synthetic CA and is documented as such).
+
+Behavior:
+
+- Connect with socket timeout (default 30 s, env
+  `UNVEIL_IMAP_TIMEOUT_SECONDS`); login via `LOGIN` (app password) or
+  `AUTHENTICATE XOAUTH2` (§4.2 bearer string).
+- `EXAMINE INBOX` (read-only). Never `STORE`, never `EXPUNGE`.
+- `STATUS INBOX (UIDVALIDITY UIDNEXT)` for epoch + highest UID.
+- New method `fetch_since(cursor_uid, max_messages=50)` returning
+  `[(uid, headers_dict)]` via `UID SEARCH UID <cursor+1>:*` (bounded,
+  ascending) + per-UID header-only `BODY.PEEK[HEADER.FIELDS (...)]`.
+- New method `fetch_body(uid, max_size_bytes)` — caller checks
+  `UID FETCH <uid> (RFC822.SIZE)` first; over-limit UIDs are skipped
+  before any body download; otherwise `BODY.PEEK[]`, parsed with
+  `email.message_from_bytes(policy=default)` inside try/except
+  (malformed ⇒ caller treats as ambiguous).
+- `close()` idempotent logout; every poll uses a fresh connection
+  (stateless polling); on transient socket errors the *job* retries
+  (bounded, existing backoff), the client itself does not infinitely
+  reconnect.
+- Legacy `fetch_unseen`/`mark_seen` kept (delegating to the new
+  internals where sensible) so the operator path and `FakeImap`-based
+  tests keep working.
+
+## 9. Polling pipeline (per-user)
+
+`email_poll_handler` grows a per-user branch; payload
+`{"connection_id": <pk>}` (ids only — no secrets). Operator env-var
+branch unchanged.
+
+Per poll, for connection `c` owned by user `u`:
+
+1. If `c.status == "error"` ⇒ complete job immediately (no silent
+   re-polling; UI shows the reconnect prompt).
+2. Decrypt `c.secret` (AAD `mailbox:<u.id>:<c.id>`); `VaultError` ⇒
+   `status=error`, `last_error="credential decryption failed"`,
+   complete (operator-domain problem, retrying won't help).
+3. OAuth2: refresh if near expiry (§7.2); refresh failure ⇒
+   `status=error`.
+4. Connect + EXAMINE + STATUS. UIDVALIDITY mismatch ⇒ reset cursor to
+   0 (bounded re-sync; dedupe by Message-ID prevents double-persist).
+5. `fetch_since(c.last_uid, max_messages=50)`.
+6. Per message: link (subject token → `Message-ID`/`References` →
+   `SubmissionAttempt.delivery_ref`; owner-scoped exactly as today).
+   **Unlinkable ⇒ drop** (counted, not persisted, body never fetched).
+   Linked ⇒ size-check + body fetch ⇒ `classify()` ⇒ dedupe check ⇒
+   persist `InboundMessage` (connection FK, uid, validity, message_id,
+   classification, confidence, redacted snippet ≤500) ⇒ if
+   `confidence == "high"` and a state mapping exists and
+   `can_transition` ⇒ `transition(actor=None)` + audit event (existing
+   pattern). `removal_confirmed` ⇒ `BROKER_CLAIMS_REMOVED` only.
+7. Advance `c.last_uid` to max processed UID; update
+   `last_sync_at`/`last_sync_status`/`last_error` (redacted); reset
+   `consecutive_auth_failures` on success.
+8. Failure mapping: `AUTHENTICATIONFAILED`/`LOGIN` failure ⇒
+   `consecutive_auth_failures += 1`; ≥3 ⇒ `status=error`
+   (`last_error="authentication failed — reconnect required"`).
+   Socket/timeout/temporary ⇒ `job.fail("transient", ...)` (scheduler
+   backoff handles retries). Anything else ⇒ transient unless
+   deterministic. **Exception text is redacted before storage**
+   (no credentials/tokens in `last_error` or `job.last_error`).
+9. Self-reschedule: `create_dedupe(job_type="email_poll",
+   payload={"connection_id": c.pk}, dedupe_key=f"mailpoll:{c.pk}:{window}",
+   run_at=now+interval, owner=c.user)` with interval
+   `UNVEIL_MAIL_POLL_INTERVAL_MINUTES` (default 15). Dedupe key derived
+   from the run window prevents pile-up.
+10. `poll_mailbox` command gains `--connection <pk>` / `--all` modes
+    that enqueue per-user jobs (existing no-arg behavior preserved).
+
+**No arbitrary actions from message content:** the only side effects are
+the fixed classification→state whitelist, audit rows, and redacted
+InboundMessage rows. No URLs in mail are fetched, no templates render
+mail content, header values are sanitized (CR/LF stripped) before any
+logging, attachments are ignored entirely (not parsed, not counted
+toward storage).
+
+## 10. Website — `/mailbox/`
+
+Routes (all login-required except the OAuth callback, which validates
+session state + CSRF via the existing middleware):
+
+- `GET /mailbox/` — connection list (provider, masked address, status,
+  last sync time + result, last error) + "Connect a mailbox" form +
+  permission explanation card + link back from settings page.
+- `POST /mailbox/connect/` — provider select, email, app password (or
+  redirect to OAuth start). Rate-limited per user
+  (`UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR`, default 10).
+- `GET /mailbox/oauth/<provider>/start/` — build consent URL, stash
+  PKCE/state in session, redirect to provider.
+- `GET /mailbox/oauth/<provider>/callback/` — validate state, exchange
+  code, persist connection, redirect with generic status.
+- `POST /mailbox/<pk>/disconnect/` — best-effort provider revoke +
+  delete row; confirm via existing confirm-button pattern.
+
+Permission explanation (plain language, shown on the page): Unveil
+checks the inbox read-only at a fixed interval; it downloads message
+headers for every new message and the **body only of messages that
+reply to a removal request you submitted**; it stores the classification
+and a redacted snippet (emails/phone numbers scrubbed), never the raw
+message or attachments; it never changes mail flags or moves/deletes
+mail; you can disconnect and erase stored credentials at any time.
+
+Design: existing design-system classes only (`card`, `btn btn-accent`,
+`btn btn-danger`, `text-ink`, `text-muted`, `space-y-3`, ...),
+sentence-case copy, no emoji — matches `settings.html`. Provider
+instructions are static template text per provider (no live fetching).
+
+## 11. Testing strategy (synthetic only)
+
+### 11.1 Protocol-level fake IMAP server
+
+`core/tests/imap_test_server.py`: in-process threaded server speaking
+the minimal IMAP4rev1 subset the client uses — `CAPABILITY`, `LOGIN`,
+`AUTHENTICATE XOAUTH2` (validates bearer format + expected token),
+`EXAMINE`, `STATUS (UIDVALIDITY UIDNEXT)`, `UID SEARCH`, `UID FETCH`
+(`RFC822.SIZE`, `BODY.PEEK[HEADER...]`, `BODY.PEEK[]`), `LOGOUT`,
+`NOOP` — over a loopback socket wrapped in TLS with a self-signed cert
+generated in-test via `cryptography`; the client under test receives an
+`ssl_context` trusting that cert (production path keeps default
+validation; a test asserts the default context verifies and rejects
+unknown CAs). The server records every command per connection so tests
+can assert **no body fetch for unlinkable mail**, **no STORE/EXPUNGE
+ever**, and bounded fetch counts. Deterministic: fixed mailboxes,
+fixed UIDs, injectable delays for timeout tests, injectable
+`AUTHENTICATIONFAILED` responses.
+
+### 11.2 Fake OAuth provider
+
+`core/tests/oauth_test_server.py`-style loopback HTTP server (or
+`unittest.mock` on the urllib layer — builder's choice, must be
+deterministic): authorize-URL construction, PKCE S256 correctness,
+state mismatch rejection, code exchange, token refresh, `invalid_grant`
+⇒ error status, revocation call, size-capped/timeout token responses.
+**Never** real Google/Microsoft endpoints in tests (assert by
+monkeypatching endpoint constants).
+
+### 11.3 Test matrix
+
+- Client: connect/auth (both methods), TLS context defaults, timeouts,
+  bounded max_messages/size, cursor advance across polls, UIDVALIDITY
+  reset, malformed MIME, header-only fetch for linking, body fetch only
+  when linked, logout/close idempotence, transient-error retry via job.
+- Pipeline: all 8 classes via synthetic mail; **phishing** (spoofed
+  From + removal claim, unlinked ⇒ dropped; linked ⇒ broker-claim only),
+  **malformed**, **duplicates** (same UID; same Message-ID new UID),
+  **forged threading headers** (References pointing at another user's
+  delivery_ref ⇒ owner-scope rejects), unlinkable-dropped (server-
+  asserted), low/medium confidence ⇒ no auto-transition, high ⇒
+  transition; `removal_confirmed` never `VERIFIED_REMOVED` (pinned).
+- Security: no credential/token/secret substring in captured logs
+  (`assertLogs` + job `last_error`), AAD transplant fails, rate limit on
+  connect, OAuth callback state validation, CSRF on POSTs, disconnect
+  deletes ciphertext, error-connection stops polling.
+- Web: page renders with design-system classes, provider selection,
+  instructions per provider, OAuth button hidden when env unset,
+  disconnect flow, last-sync display.
+- `FakeImap` + existing M5 mail tests keep passing unchanged (except
+  the confidence-gating change in §5.6, which existing tests may pin —
+  builder must check and update those assertions deliberately).
+
+### 11.4 Live testing (blocked, documented)
+
+No live IMAP server, no real provider endpoints, no owner or user
+mailboxes. The dedicated-synthetic-test-mailbox smoke test remains an
+owner-authorization blocker, documented in the research doc and
+CHANGELOG exactly as M5 did.
+
+## 12. Configuration (env vars)
+
+| Var | Default | Purpose |
+|---|---|---|
+| `UNVEIL_OAUTH_GOOGLE_CLIENT_ID` / `_SECRET` | unset | enables Gmail OAuth (hidden if unset) |
+| `UNVEIL_OAUTH_MICROSOFT_CLIENT_ID` / `_SECRET` | unset | enables Outlook OAuth (hidden if unset) |
+| `UNVEIL_MAIL_POLL_INTERVAL_MINUTES` | 15 | per-connection reschedule interval |
+| `UNVEIL_IMAP_TIMEOUT_SECONDS` | 30 | socket timeout |
+| `UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR` | 10 | connect-endpoint limit (M7 layer) |
+| `UNVEIL_IMAP_HOST/PORT/USER/PASSWORD/SSL` | unset | unchanged operator/system-mailbox path |
+
+`.env.example` and settings comment block updated accordingly. No
+secrets committed; example file uses placeholders.
+
+## 13. Deliverables & docs
+
+- Code: `core/mail/{client,providers,oauth,pipeline}.py` (pipeline split
+  out of `core/jobs.py` handler at builder's discretion), models +
+  migration, views/urls/templates, management-command updates.
+- Tests: §11 matrix.
+- Docs: `docs/research/m8-imap-research.md` (full §4 research with
+  sources + dates); `docs/security/threat-model.md` rows for mailbox
+  threats (credential theft at rest, malicious broker mail, forged
+  threading, mailbox-as-oracle); CHANGELOG; PROJECT.md/roadmap sync;
+  `.env.example`.
+- Honesty labels: OAuth2 + app-password paths marked *implemented,
+  synthetically tested, not live-verified* everywhere they appear
+  (docs, UI tooltips for the OAuth note, CHANGELOG).
+
+## 14. Left to the builder
+
+- Exact instruction-text wording per provider (must not link-fetch;
+  static copy only).
+- Error-message strings (must stay redaction-safe).
+- Whether the pipeline lives in `core/mail/pipeline.py` or stays in
+  `core/jobs.py` (keep `email_poll_handler` as the registered entry).
+- Fake-IMAP-server granularity (command-level vs mailbox-level
+  fixtures), and whether the OAuth fake is a socket server or a urllib
+  mock.
+- Migration numbering/naming per repo convention.
+- Any incidental test-assertion updates required by §5.6 confidence
+  gating (must be called out in the commit message).
+
+## 15. Out of scope / future
+
+IDLE push, key rotation + re-encryption tooling, mailbox-wide features
+(folders, labels, search), sending from the connected mailbox, OAuth
+for more providers, live smoke test (owner blocker), anomaly detection
+on mailbox behavior.
