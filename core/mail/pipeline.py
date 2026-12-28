@@ -243,7 +243,7 @@ def persist_oversized(*, request, connection=None, uid="", uid_validity=""):
     )
 
 
-def enqueue_mailbox_poll(connection, *, run_at=None, dedupe_key=None):
+def enqueue_mailbox_poll(connection, *, run_at=None, dedupe_key=None, exclude_job=None):
     """Enqueue an email_poll job for a connection; guarded, idempotent.
 
     Returns False (creating nothing) when a pending/running job for this
@@ -252,13 +252,18 @@ def enqueue_mailbox_poll(connection, *, run_at=None, dedupe_key=None):
     unique dedupe key (derived from the successor's run window by the
     caller, or a uuid here) prevents the stall-collision a coarse time
     bucket would cause.
+
+    ``exclude_job`` omits the currently-executing job from the guard —
+    a running handler rescheduling its own successor must not see itself.
     """
-    already_queued = ScheduledJob.objects.filter(
+    queued = ScheduledJob.objects.filter(
         job_type="email_poll",
         status__in=[ScheduledJob.Status.PENDING, ScheduledJob.Status.RUNNING],
         payload__connection_id=connection.pk,
-    ).exists()
-    if already_queued:
+    )
+    if exclude_job is not None:
+        queued = queued.exclude(pk=exclude_job.pk)
+    if queued.exists():
         return False
     ScheduledJob.objects.create_dedupe(
         job_type="email_poll",

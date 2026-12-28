@@ -6,23 +6,27 @@ suggestion, never an authorization), then calls ``job.complete()`` or
 ``job.fail()``. Handlers never trust a stale payload.
 """
 
+import email
+import imaplib
+import json
 import logging
 import os
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
+from email.policy import default as _email_policy
 
 from django.core.mail import EmailMessage
 from django.utils import timezone
 
 from core.audit import record_event
-from core.lifecycle import STATES, ACTIVE_STATES, transition, can_transition, is_overdue
-from core.mail.classify import classify
+from core.crypto import VaultError
+from core.lifecycle import ACTIVE_STATES, is_overdue
 from core.mail.client import ImapClient, RealImapClient
 from core.mail.pipeline import link_message as _link_request
 from core.models import (
     AuditEvent,
     DiscoveryScan,
-    InboundMessage,
+    MailboxConnection,
     RemovalRequest,
     ScheduledJob,
     SubmissionAttempt,
@@ -143,9 +147,6 @@ def submission_send_handler(job):
         job.complete()  # permanent/ambiguous: terminal, no retry
 
 
-@register_handler("email_poll")
-
-
 def _get_imap_client() -> ImapClient | None:
     host = os.environ.get("UNVEIL_IMAP_HOST")
     if not host:
@@ -166,25 +167,323 @@ def _get_imap_client() -> ImapClient | None:
 # keeps any existing importers of `_link_request` working.
 
 
-def _classification_to_state(classification):
-    """Map an inbound classification to a lifecycle state, or None.
+def _imap_timeout() -> int:
+    try:
+        value = int(os.environ.get("UNVEIL_IMAP_TIMEOUT_SECONDS", "30"))
+    except ValueError:
+        return 30
+    return value if value > 0 else 30
 
-    Email alone never reaches VERIFIED_REMOVED.
+
+def _poll_interval() -> timedelta:
+    try:
+        minutes = int(os.environ.get("UNVEIL_MAIL_POLL_INTERVAL_MINUTES", "15"))
+    except ValueError:
+        minutes = 15
+    return timedelta(minutes=minutes if minutes > 0 else 15)
+
+
+def _redacted_error(exc) -> str:
+    """Exception class name only — never message text.
+
+    IMAP/SMTP exception text can carry server data; stored error fields
+    must never approach credentials (spec §9 step 8). Full tracebacks go
+    to the server log via logger.exception, never to DB fields.
     """
-    return {
-        "auto_ack": "ACKNOWLEDGED",
-        "rejected": "DENIED",
-        "identity_verification_required": "NEEDS_USER",
-        "info_requested": "NEEDS_USER",
-        "processing": "PROCESSING",
-        "removal_confirmed": "BROKER_CLAIMS_REMOVED",
-    }.get(classification)
+    return type(exc).__name__[:100]
+
+
+class _ReauthRequired(Exception):
+    """OAuth refresh hit invalid_grant: the user must reconnect."""
+
+
+class _TransientRefresh(Exception):
+    """OAuth refresh failed transiently (network); retry the job."""
+
+
+def _build_client(connection, secret_value) -> RealImapClient:
+    """Build the production client for a connection (test seam)."""
+    from core.mail.providers import get_provider
+
+    provider = get_provider(connection.provider)
+    host = connection.imap_host or provider.imap_host
+    port = connection.imap_port or provider.imap_port
+    if connection.is_oauth2():
+        return RealImapClient(
+            host,
+            port,
+            connection.email_address,
+            "",
+            timeout=_imap_timeout(),
+            oauth2_token=secret_value,
+        )
+    return RealImapClient(
+        host, port, connection.email_address, secret_value, timeout=_imap_timeout()
+    )
+
+
+def _maybe_refresh_oauth(connection, bundle):
+    """Refresh a near-expiry OAuth bundle; return the updated bundle.
+
+    Refresh triggers at ``expires_at <= now + 120s`` (spec §7.2). The new
+    bundle — including a rotated refresh token — is persisted through the
+    encrypted secret field. Raises ``_ReauthRequired`` on invalid_grant
+    (the revocation-detection path) and ``_TransientRefresh`` on
+    network-level failures (the caller maps those to a job retry).
+    """
+    from core.mail import oauth
+    from core.mail.providers import get_provider, oauth_settings
+
+    expires_raw = bundle.get("expires_at") or ""
+    try:
+        expires_at = datetime.fromisoformat(str(expires_raw))
+    except ValueError:
+        expires_at = None
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = timezone.make_aware(expires_at, timezone.utc)
+    if expires_at is not None and expires_at > timezone.now() + timedelta(seconds=120):
+        return bundle  # fresh enough; no network call
+
+    provider = get_provider(connection.provider)
+    client_id, client_secret = oauth_settings(provider)
+    try:
+        fresh = oauth.refresh(
+            provider,
+            client_id=client_id,
+            client_secret=client_secret,
+            refresh_token=bundle.get("refresh_token") or "",
+        )
+    except oauth.OAuthError as exc:
+        if exc.code == "invalid_grant":
+            raise _ReauthRequired from exc
+        raise _TransientRefresh from exc
+
+    new_bundle = {
+        "access_token": fresh.access_token,
+        "refresh_token": fresh.refresh_token or bundle.get("refresh_token") or "",
+        "expires_at": (timezone.now() + timedelta(seconds=fresh.expires_in)).isoformat(),
+        "scope": fresh.scope or bundle.get("scope", ""),
+    }
+    connection.set_secret(json.dumps(new_bundle))
+    connection.save(update_fields=["secret"])
+    return new_bundle
+
+
+def _reschedule(connection, job):
+    """Enqueue the guarded successor poll (skips errored connections)."""
+    from core.mail.pipeline import enqueue_mailbox_poll
+
+    if connection.status == MailboxConnection.Status.ERROR:
+        return
+    run_at = timezone.now() + _poll_interval()
+    enqueue_mailbox_poll(
+        connection,
+        run_at=run_at,
+        dedupe_key=f"mailpoll:{connection.pk}:{run_at:%Y%m%d%H%M}",
+        exclude_job=job,
+    )
 
 
 @register_handler("email_poll")
 def email_poll_handler(job):
-    """Poll inbound mailbox, classify responses, link and act on them."""
+    """Poll inbound mail: per-user connection branch, or legacy operator.
 
+    Dispatch on payload: ``{"connection_id": pk}`` polls that user's
+    mailbox (spec §9); anything else runs the legacy operator env-var
+    mailbox through the SAME privacy pipeline (unlinkable mail dropped,
+    spec §5.5).
+    """
+    if job.payload.get("connection_id") is not None:
+        _poll_connection(job)
+    else:
+        _poll_operator(job)
+
+
+def _poll_connection(job):
+    """Poll one user's mailbox with a forward-only UID cursor (spec §9)."""
+    from core.mail.pipeline import (
+        PollStats,
+        link_message,
+        persist_inbound,
+        persist_oversized,
+    )
+
+    try:
+        connection = MailboxConnection.objects.select_related("user").get(
+            pk=job.payload["connection_id"]
+        )
+    except (MailboxConnection.DoesNotExist, KeyError, TypeError, ValueError):
+        # Disconnected mid-flight: complete as a no-op (Review Focus #5).
+        logger.info("email_poll job %s: connection gone; no-op", job.pk)
+        job.complete()
+        return
+
+    if connection.status == MailboxConnection.Status.ERROR:
+        # No silent re-polling of errored connections; the UI shows the
+        # reconnect prompt instead.
+        job.complete()
+        return
+
+    # -- credentials (decryption + OAuth refresh) ---------------------------
+    try:
+        secret_value = connection.get_secret()
+    except VaultError:
+        connection.status = MailboxConnection.Status.ERROR
+        connection.last_error = "credential decryption failed"
+        connection.save(update_fields=["status", "last_error"])
+        job.complete()
+        return
+
+    if connection.is_oauth2():
+        try:
+            bundle = json.loads(secret_value)
+            if not isinstance(bundle, dict) or not bundle.get("access_token"):
+                raise ValueError("malformed token bundle")
+        except (ValueError, TypeError):
+            connection.status = MailboxConnection.Status.ERROR
+            connection.last_error = "credential decryption failed"
+            connection.save(update_fields=["status", "last_error"])
+            job.complete()
+            return
+        try:
+            bundle = _maybe_refresh_oauth(connection, bundle)
+        except _ReauthRequired:
+            connection.status = MailboxConnection.Status.ERROR
+            connection.last_error = "reauthorization required"
+            connection.save(update_fields=["status", "last_error"])
+            job.complete()
+            return
+        except _TransientRefresh:
+            job.fail("transient", "token refresh failed")
+            return
+        secret_value = bundle["access_token"]
+
+    # -- poll ----------------------------------------------------------------
+    client = _build_client(connection, secret_value)
+    stats = PollStats()
+    try:
+        try:
+            client.connect()
+        except (TimeoutError, OSError, imaplib.IMAP4.abort) as exc:
+            # NOTE: IMAP4.abort subclasses IMAP4.error, so the transient
+            # classes must be caught first or auth failures would be
+            # misclassified as network errors.
+            logger.exception("IMAP connect failed for job %s", job.pk)
+            job.fail("transient", _redacted_error(exc))
+            return
+        except imaplib.IMAP4.error:
+            # BAD/NO from the server: authentication failed.
+            connection.consecutive_auth_failures += 1
+            if connection.consecutive_auth_failures >= 3:
+                connection.status = MailboxConnection.Status.ERROR
+                connection.last_error = "authentication failed - reconnect required"
+            connection.save(
+                update_fields=["consecutive_auth_failures", "status", "last_error"]
+            )
+            _reschedule(connection, job)
+            job.complete()
+            return
+
+        # Sync epoch: adopt UIDVALIDITY and bootstrap the cursor to the new
+        # epoch's UIDNEXT (forward-only, spec §5.7(1)). An unknown epoch
+        # degrades to a transient retry rather than guessing a sweep.
+        validity, uid_next = client.mailbox_status()
+        if not validity:
+            job.fail("transient", "mailbox status unavailable")
+            return
+        if connection.uid_validity != validity:
+            previous = connection.uid_validity
+            connection.uid_validity = validity
+            connection.last_uid = max(1, int(uid_next))
+            connection.save(update_fields=["uid_validity", "last_uid"])
+            logger.info(
+                "connection %s: UIDVALIDITY %r -> %r; cursor := %s (forward-only)",
+                connection.pk, previous, validity, connection.last_uid,
+            )
+
+        messages = client.fetch_since(connection.last_uid, max_messages=50)
+        stats.fetched = len(messages)
+        highest_processed = None
+        for uid, headers_msg in messages:
+            candidate = int(uid)
+            req = link_message(headers_msg, owner=connection.user)
+            if req is None:
+                # spec §5.5: unlinkable => counted, dropped, body NEVER
+                # fetched, nothing persisted.
+                stats.dropped_unlinked += 1
+            else:
+                stats.linked += 1
+                try:
+                    body = client.fetch_body(uid)
+                except Exception as exc:
+                    logger.exception("body fetch failed for uid %s", uid)
+                    job.fail("transient", _redacted_error(exc))
+                    return
+                if body is None:
+                    persist_oversized(
+                        request=req,
+                        connection=connection,
+                        uid=uid,
+                        uid_validity=validity,
+                    )
+                    stats.oversized += 1
+                else:
+                    message = email.message_from_bytes(body, policy=_email_policy)
+                    before = req.state
+                    row = persist_inbound(
+                        message,
+                        request=req,
+                        connection=connection,
+                        uid=uid,
+                        uid_validity=validity,
+                    )
+                    if row is not None:
+                        stats.persisted += 1
+                        req.refresh_from_db()
+                        if req.state != before:
+                            stats.transitions += 1
+            if highest_processed is None or candidate > highest_processed:
+                highest_processed = candidate
+
+        if highest_processed is not None:
+            connection.last_uid = highest_processed + 1
+        connection.last_sync_at = timezone.now()
+        connection.last_sync_status = MailboxConnection.SyncStatus.OK
+        connection.last_error = ""
+        connection.consecutive_auth_failures = 0
+        if connection.status == MailboxConnection.Status.UNVERIFIED:
+            connection.status = MailboxConnection.Status.ACTIVE
+        connection.save()
+        logger.info(
+            "email_poll job %s (connection %s): fetched %d, linked %d, "
+            "dropped %d, persisted %d, transitions %d, oversized %d",
+            job.pk, connection.pk, stats.fetched, stats.linked,
+            stats.dropped_unlinked, stats.persisted, stats.transitions,
+            stats.oversized,
+        )
+    except Exception as exc:
+        # Unexpected mid-session failure (protocol abort, DB blip):
+        # transient — the cursor has not advanced past the failure.
+        logger.exception("IMAP poll failed for job %s", job.pk)
+        job.fail("transient", _redacted_error(exc))
+        return
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+
+    _reschedule(connection, job)
+    job.complete()
+
+
+def _poll_operator(job):
+    """Legacy operator env-var mailbox (UNVEIL_IMAP_*), same privacy rules.
+
+    Keeps the M5 \\Seen workflow (fetch_unseen/mark_seen) but routes every
+    message through the shared pipeline: unlinkable mail is dropped, never
+    persisted (spec §5.5).
+    """
     client = _get_imap_client()
     if client is None:
         logger.warning(
@@ -193,42 +492,40 @@ def email_poll_handler(job):
         job.complete()
         return
 
-    owner = job.owner  # may be None for system jobs
+    from core.mail.pipeline import PollStats, link_message, persist_inbound
 
+    owner = job.owner  # may be None for system jobs
+    stats = PollStats()
     try:
         messages = client.fetch_unseen()
     except Exception as exc:
         logger.exception("IMAP fetch failed for job %s", job.pk)
-        job.fail("transient", str(exc)[:200])
+        job.fail("transient", _redacted_error(exc))
         return
 
-    processed = 0
     for uid, message in messages:
-        classification, confidence, snippet = classify(message)
-        req = _link_request(message, owner)
-        InboundMessage.objects.create(
-            removal_request=req,
-            classification=classification,
-            confidence=confidence,
-            snippet=snippet[:500],
-            message_id=str(message.get("Message-ID", "") or "")[:255],
-        )
-        new_state = _classification_to_state(classification)
-        if req is not None and new_state is not None:
-            current = req.state
-            if can_transition(current, new_state):
-                transition(req, new_state, actor=None, now=timezone.now())
-                logger.info(
-                    "request %s: %s -> %s via email (%s)",
-                    req.pk, current, new_state, classification,
-                )
+        stats.fetched += 1
+        req = link_message(message, owner)
+        if req is None:
+            stats.dropped_unlinked += 1
+        else:
+            stats.linked += 1
+            before = req.state
+            row = persist_inbound(message, request=req, uid=uid)
+            if row is not None:
+                stats.persisted += 1
+                req.refresh_from_db()
+                if req.state != before:
+                    stats.transitions += 1
         try:
             client.mark_seen(uid)
         except Exception:
             pass
-        processed += 1
 
-    logger.info("email_poll job %s processed %d messages", job.pk, processed)
+    logger.info(
+        "email_poll job %s (operator): fetched %d, linked %d, dropped %d, persisted %d",
+        job.pk, stats.fetched, stats.linked, stats.dropped_unlinked, stats.persisted,
+    )
     job.complete()
 
 
