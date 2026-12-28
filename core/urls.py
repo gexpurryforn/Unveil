@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import mailbox_views
 from . import views
 
 urlpatterns = [
@@ -52,4 +53,14 @@ urlpatterns = [
         name="removal-request-authorize",
     ),
     path("settings/", views.settings, name="settings"),
+    # Mailbox connections (M8). OAuth consent routes are appended in
+    # Task 10; the template only links them when the deployment has
+    # provider client credentials configured.
+    path("mailbox/", mailbox_views.mailbox, name="mailbox"),
+    path("mailbox/connect/", mailbox_views.mailbox_connect, name="mailbox-connect"),
+    path(
+        "mailbox/<int:pk>/disconnect/",
+        mailbox_views.mailbox_disconnect,
+        name="mailbox-disconnect",
+    ),
 ]

@@ -1,0 +1,145 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+  <div class="card max-w-2xl mx-auto">
+    <div class="flex justify-between items-baseline mb-4">
+      <div>
+        <h2 class="font-semibold text-ink">Mailbox connections</h2>
+        <div class="text-sm text-muted">Let Unveil check broker replies in your mailbox.</div>
+      </div>
+      <div class="flex gap-2">
+        <a href="{% url 'settings' %}" class="btn btn-ghost btn-sm">Settings</a>
+      </div>
+    </div>
+
+    {% if disconnected %}
+      <div class="card p-4 mb-5 border">
+        <p class="text-sm text-muted mb-0">
+          Mailbox disconnected. Unveil&rsquo;s stored credentials for it were erased
+          and polling has stopped.
+        </p>
+      </div>
+    {% endif %}
+
+    {% if connect_error %}
+      <div class="card p-4 mb-5 border">
+        <p class="text-sm text-ink mb-0">{{ connect_error }}</p>
+      </div>
+    {% endif %}
+
+    {% if connections %}
+      <div class="card p-4 mb-5 border">
+        <h3 class="font-semibold text-ink mb-3">Connected mailboxes</h3>
+        {% for conn in connections %}
+          <div class="flex justify-between items-start mb-4">
+            <div>
+              <div class="font-medium text-ink">{{ conn.get_provider_display }} &middot; {{ conn.email_address }}</div>
+              <div class="text-sm text-muted">
+                {% if conn.status == "active" %}
+                  Active
+                {% elif conn.status == "unverified" %}
+                  Unverified &mdash; {{ conn.last_error }}
+                {% else %}
+                  Error &mdash; {{ conn.last_error }}
+                {% endif %}
+              </div>
+              <div class="text-sm text-muted">
+                Last sync:
+                {% if conn.last_sync_at %}
+                  {{ conn.last_sync_at|date:"M d, Y H:i" }} ({{ conn.get_last_sync_status_display|lower }})
+                {% else %}
+                  never
+                {% endif %}
+              </div>
+            </div>
+            <form method="post" action="{% url 'mailbox-disconnect' conn.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-danger btn-sm" name="confirm" value="yes" onclick="return confirm('Disconnect this mailbox? Unveil will erase its stored credentials{% if conn.provider == 'gmail' and conn.auth_method == 'oauth2' %} and attempt to revoke access at Google{% endif %}. Polling stops immediately.')">
+                Disconnect
+              </button>
+            </form>
+          </div>
+          {% if not forloop.last %}<div class="border mb-4"></div>{% endif %}
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <div class="card p-4 mb-5 border">
+      <h3 class="font-semibold text-ink mb-3">What Unveil sees</h3>
+      <p class="text-sm text-muted mb-3">
+        Unveil checks the inbox read-only at a fixed interval. Mail that was
+        already in the inbox when you connect is <strong>not</strong> processed
+        &mdash; only new mail. It downloads message headers for every new
+        message and the <strong>body only</strong> of messages that reply to a
+        removal request you submitted. It stores the classification and a
+        redacted snippet (emails and phone-like numbers scrubbed), never the
+        raw message or attachments. It never changes mail flags or
+        moves/deletes mail.
+      </p>
+      <p class="text-sm text-muted mb-0">
+        You can disconnect and erase stored credentials at any time. For
+        Google, disconnecting also attempts to revoke Unveil&rsquo;s access at
+        Google (best effort). Microsoft does not offer an API for apps to
+        revoke their own access on personal accounts: to remove the app&rsquo;s
+        grant itself, visit account.live.com/consent/Manage and delete Unveil.
+      </p>
+    </div>
+
+    <div class="card p-4 mb-0 border">
+      <h3 class="font-semibold text-ink mb-3">Connect a mailbox</h3>
+      {% for provider in providers %}
+        <div class="mb-4">
+          <div class="font-medium text-ink mb-2">{{ provider.display_name }}</div>
+          <p class="text-sm text-muted mb-2">{{ provider.instructions }}</p>
+          {% if provider.oauth_available %}
+            <a href="{% url 'mailbox-oauth-start' provider.slug %}" class="btn btn-accent btn-sm">
+              Connect with {{ provider.display_name }}
+            </a>
+          {% endif %}
+        </div>
+      {% endfor %}
+      <form method="post" action="{% url 'mailbox-connect' %}">
+        {% csrf_token %}
+        <div class="form-group">
+          <label for="id_provider" class="form-label">Provider</label>
+          <select name="provider" id="id_provider" class="form-input" required>
+            {% for provider in providers %}
+              <option value="{{ provider.slug }}">{{ provider.display_name }}</option>
+            {% endfor %}
+          </select>
+          <p class="form-hint">
+            App-password connect works for Gmail and generic IMAP servers.
+            Outlook requires the OAuth button above (available only when this
+            deployment has Microsoft OAuth configured).
+          </p>
+        </div>
+        <div class="form-group">
+          <label for="id_email" class="form-label">Mailbox address</label>
+          <input type="email" name="email" id="id_email" placeholder="you@example.com" required>
+        </div>
+        <div class="form-group">
+          <label for="id_app_password" class="form-label">App password</label>
+          <input type="password" name="app_password" id="id_app_password" autocomplete="off"
+                 placeholder="App password, never your primary account password">
+          <p class="form-hint">
+            Stored encrypted, bound to your account, and used only to check
+            this mailbox. Where your provider offers app passwords, use one —
+            never your primary account password.
+          </p>
+        </div>
+        <div class="form-group">
+          <label for="id_imap_host" class="form-label">IMAP server (generic providers only)</label>
+          <input type="text" name="imap_host" id="id_imap_host" placeholder="imap.example.com">
+        </div>
+        <div class="form-group">
+          <label for="id_imap_port" class="form-label">Port (optional, default 993)</label>
+          <input type="text" name="imap_port" id="id_imap_port" placeholder="993">
+          <p class="form-hint">TLS is always required; plaintext connections are never offered.</p>
+        </div>
+        <div class="mt-6">
+          <button type="submit" class="btn btn-primary">Connect mailbox</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock %}

@@ -386,6 +386,21 @@ def get_submission_limit() -> RateLimitConfig:
     )
 
 
+def get_mailbox_connect_limit() -> RateLimitConfig:
+    """Per-user rate limit for mailbox connection attempts (M8).
+
+    Bounds both app-password trial logins and OAuth start redirects:
+    each attempt can open an outbound IMAP/HTTPS session, so one account
+    must not be able to flood its provider or the scheduler.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR", 10),
+        window_seconds=3600,
+        key_prefix="rl:mailbox_connect",
+        block_message="Too many mailbox connection attempts. Please try again later.",
+    )
+
+
 def get_global_api_limit() -> RateLimitConfig:
     """Global per-IP rate limit for all endpoints."""
     return RateLimitConfig(
