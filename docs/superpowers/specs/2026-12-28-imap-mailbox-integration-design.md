@@ -1,7 +1,8 @@
 # M8 Design — Real IMAP Mailbox Integration
 
 Date: 2026-12-28
-Status: draft pending builder review + owner approval
+Status: revised after builder review; owner rulings incorporated —
+pending final approval
 Branch: `m8-imap-integration` (from `main` @ `5a03f59`)
 
 ## 1. Intent & why
@@ -39,7 +40,9 @@ revocation, and an honest label on what is and is not live-tested.
   forged threading headers — on the preserved 8 classes.
 - Website: mailbox connection page in the frozen M4e design system
   (provider selection, instructions, status, permission explanation,
-  disconnect/revoke, last-sync status, clear errors).
+  disconnect/revoke, last-sync status, clear errors), plus a read-only
+  "Inbound responses" section on removal-request detail pages
+  (owner ruling, §5.7).
 - Synthetic-only testing: a protocol-level fake IMAP server and a fake
   OAuth token endpoint. No live mailbox or provider access.
 
@@ -218,8 +221,44 @@ any confidence. This design implements the spec's intent: **only
 `confidence == "high"` triggers automatic state transitions**;
 medium/low are recorded and surface for user review. This slightly
 changes M5 behavior (medium-confidence `processing`/`removal_confirmed`
-no longer auto-transition) — flagged here deliberately so the builder
-review and owner can veto.
+no longer auto-transition) — owner-confirmed 2026-12-28 (§5.7).
+
+### 5.7 Owner rulings on review questions (2026-12-28)
+
+The owner ruled on the builder review's three owner-facing questions
+and accepted five builder decisions. These are binding on the design:
+
+1. **Initial sync is forward-only.** A new connection's cursor starts
+   at the mailbox's current highest UID — captured via `STATUS` during
+   the trial login, or lazily at the first poll when connect couldn't
+   capture it (unverified/timeout, OAuth callback); either way
+   forward-only, never a sweep. Only mail arriving after connect is
+   processed. No historical
+   backfill, no inbox sweep, no header scan of existing mail; broker
+   replies that arrived before connect are documented as not
+   processed. Consequence for UIDVALIDITY changes: the cursor resets
+   to the *new* epoch's `UIDNEXT` (forward-only from detection), never
+   a resweep from 0 — mail re-uploaded during a rebuild gap is
+   skipped and the reset is logged.
+2. **Minimal review surface.** A read-only "Inbound responses" section
+   on each removal-request detail page: classification, confidence,
+   received timestamp, redacted snippet. Medium/low confidence never
+   auto-transitions request state (§5.6, now owner-confirmed). No
+   user-driven transitions from inbound mail — mail stays
+   non-actionable beyond the fixed whitelist.
+3. **Trial login at connect.** App-password connections are validated
+   synchronously at connect time with a short (~10 s) timeout:
+   auth failure ⇒ inline error, nothing saved; success ⇒ saved
+   `active` + first poll enqueued; timeout/network uncertainty ⇒
+   saved `unverified` ("couldn't verify yet; first poll will retry") +
+   first poll enqueued. OAuth connections are validated by the consent
+   redirect itself (successful token exchange ⇒ `active`).
+4. **Accepted builder decisions:** first-poll enqueue + pending-job
+   guard + collision-safe dedupe keys (§9); phone-like digit-sequence
+   redaction in snippets (§9); unlinkable-message discard applied to
+   both per-user and operator mailboxes (§5.5); `medium` formalized in
+   confidence choices (§6.2); stray duplicate `@register_handler`
+   cleanup (§14).
 
 ## 6. Data model
 
@@ -233,10 +272,10 @@ review and owner can veto.
 | `auth_method` | CharField(16) choices `app_password`/`oauth2` | |
 | `secret` | TextField | `v1:` ciphertext: app password, or JSON token bundle `{access_token, refresh_token, expires_at, scope}` for oauth2. AAD = `b"mailbox:<user_id>:<conn_id>"` |
 | `imap_host`, `imap_port` | CharField(255)/int null | overrides for `generic`; else from provider adapter |
-| `status` | CharField(16) `active`/`error` | error ⇒ polling stops until user reconnects |
+| `status` | CharField(16) `active`/`unverified`/`error` | error ⇒ polling stops until user reconnects; unverified ⇒ polls proceed and promote to `active` on first successful sync (§5.7) |
 | `consecutive_auth_failures` | PositiveSmallInt default 0 | ≥3 ⇒ status=error |
 | `uid_validity` | CharField(64) default "" | epoch of last sync |
-| `last_uid` | BigIntegerField default 0 | cursor |
+| `last_uid` | BigIntegerField default 0 | cursor; **initialized to `UIDNEXT` at connect** (forward-only, §5.7) |
 | `last_sync_at` | DateTime null | |
 | `last_sync_status` | CharField(16) `never`/`ok`/`error` | |
 | `last_error` | CharField(500) default "" | **redacted** message only, never exceptions with credentials |
@@ -300,8 +339,11 @@ deployment has no Google/Microsoft OAuth configured").
   DB, no secrets in URLs beyond the standard code flow.
 - Callback: validate state, exchange code at the token endpoint
   (`urllib`, POST, 15 s timeout, response size-capped), extract tokens,
-  store encrypted (§6.1), create/refresh the `MailboxConnection`,
-  redirect to `/mailbox/` with a generic success/error message.
+  store encrypted (§6.1), create/refresh the `MailboxConnection` as
+  `active` (consent + successful token exchange is the validation,
+  §5.7), redirect to `/mailbox/` with a generic success/error
+  message. The sync cursor is not fetched during the callback; the
+  first poll adopts the server epoch forward-only (§9 step 4).
 - Refresh: before a poll, if `expires_at` ≤ now + 120 s, refresh via
   the token endpoint; on `invalid_grant` (user revoked / token
   rotated-away) ⇒ `status=error`, `last_error="reauthorization
@@ -313,9 +355,9 @@ deployment has no Google/Microsoft OAuth configured").
   deletion is the guarantee** — provider-side revocation is best-effort
   and documented as such.
 - Tokens are never logged, never placed in job payloads, and error
-  paths redact response bodies (store only HTTP status + provider error
-  `code`, never `error_description` free text beyond 200 chars? — no:
-  store the provider's machine `error` code only).
+  paths redact provider responses: only the HTTP status and the
+  provider's machine `error` code are stored; free-text
+  `error_description` is never persisted.
 
 ### 7.3 Key management & revocation behavior (documented)
 
@@ -347,7 +389,9 @@ Behavior:
   `UNVEIL_IMAP_TIMEOUT_SECONDS`); login via `LOGIN` (app password) or
   `AUTHENTICATE XOAUTH2` (§4.2 bearer string).
 - `EXAMINE INBOX` (read-only). Never `STORE`, never `EXPUNGE`.
-- `STATUS INBOX (UIDVALIDITY UIDNEXT)` for epoch + highest UID.
+- `STATUS INBOX (UIDVALIDITY UIDNEXT)` for epoch + highest UID;
+  `UIDNEXT` initializes the forward-only cursor at connect /
+  trial-login time (§5.7).
 - New method `fetch_since(cursor_uid, max_messages=50)` returning
   `[(uid, headers_dict)]` via `UID SEARCH UID <cursor+1>:*` (bounded,
   ascending) + per-UID header-only `BODY.PEEK[HEADER.FIELDS (...)]`.
@@ -375,14 +419,19 @@ no longer persisted there either.
 Per poll, for connection `c` owned by user `u`:
 
 1. If `c.status == "error"` ⇒ complete job immediately (no silent
-   re-polling; UI shows the reconnect prompt).
+   re-polling; UI shows the reconnect prompt). `unverified`
+   connections poll normally and promote to `active` on the first
+   successful sync (§5.7).
 2. Decrypt `c.secret` (AAD `mailbox:<u.id>:<c.id>`); `VaultError` ⇒
    `status=error`, `last_error="credential decryption failed"`,
    complete (operator-domain problem, retrying won't help).
 3. OAuth2: refresh if near expiry (§7.2); refresh failure ⇒
    `status=error`.
-4. Connect + EXAMINE + STATUS. UIDVALIDITY mismatch ⇒ reset cursor to
-   0 (bounded re-sync; dedupe by Message-ID prevents double-persist).
+4. Connect + EXAMINE + STATUS. A stored `uid_validity` of "" or a
+   mismatch ⇒ adopt the server epoch and set the cursor to the new
+   `UIDNEXT` (forward-only from detection; never resweep from 0 —
+   owner ruling §5.7); log the adoption/reset. Match ⇒ continue from
+   `last_uid`.
 5. `fetch_since(c.last_uid, max_messages=50)`.
 6. Per message: link (subject token → `Message-ID`/`References` →
    `SubmissionAttempt.delivery_ref`; owner-scoped exactly as today).
@@ -404,10 +453,12 @@ Per poll, for connection `c` owned by user `u`:
    deterministic. **Exception text is redacted before storage**
    (no credentials/tokens in `last_error` or `job.last_error`).
 9. Self-reschedule: `create_dedupe(job_type="email_poll",
-   payload={"connection_id": c.pk}, dedupe_key=f"mailpoll:{c.pk}:{window}",
+   payload={"connection_id": c.pk},
+   dedupe_key=f"mailpoll:{c.pk}:{run_at:%Y%m%d%H%M}",
    run_at=now+interval, owner=c.user)` with interval
-   `UNVEIL_MAIL_POLL_INTERVAL_MINUTES` (default 15). Dedupe key derived
-   from the run window prevents pile-up.
+   `UNVEIL_MAIL_POLL_INTERVAL_MINUTES` (default 15), guarded by the
+   pending-job check described below (bootstrap & pile-up
+   prevention).
 10. `poll_mailbox` command gains `--connection <pk>` / `--all` modes
     that enqueue per-user jobs (existing no-arg behavior preserved).
 
@@ -448,7 +499,13 @@ session state + CSRF via the existing middleware):
   last sync time + result, last error) + "Connect a mailbox" form +
   permission explanation card + link back from settings page.
 - `POST /mailbox/connect/` — provider select, email, app password (or
-  redirect to OAuth start). Rate-limited per user
+  redirect to OAuth start). App-password connections are validated by
+  **trial login** (owner ruling §5.7): ~10 s timeout; auth failure ⇒
+  inline error, nothing saved; success ⇒ saved `active` + first poll
+  enqueued; timeout/network uncertainty ⇒ saved `unverified`
+  ("couldn't verify yet; first poll will retry") + first poll
+  enqueued. OAuth connections are created `active` by the callback on
+  successful token exchange. Rate-limited per user
   (`UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR`, default 10).
 - `GET /mailbox/oauth/<provider>/start/` — build consent URL, stash
   PKCE/state in session, redirect to provider.
@@ -456,14 +513,21 @@ session state + CSRF via the existing middleware):
   code, persist connection, redirect with generic status.
 - `POST /mailbox/<pk>/disconnect/` — best-effort provider revoke +
   delete row; confirm via existing confirm-button pattern.
+- Removal-request detail page (`/removal-requests/<pk>/`) gains a
+  read-only **Inbound responses** section (owner ruling §5.7):
+  classification, confidence, received time, redacted snippet, from
+  owner-scoped `InboundMessage` rows. No controls — inbound mail is
+  never actionable beyond the fixed whitelist.
 
 Permission explanation (plain language, shown on the page): Unveil
-checks the inbox read-only at a fixed interval; it downloads message
-headers for every new message and the **body only of messages that
-reply to a removal request you submitted**; it stores the classification
-and a redacted snippet (emails/phone numbers scrubbed), never the raw
-message or attachments; it never changes mail flags or moves/deletes
-mail; you can disconnect and erase stored credentials at any time.
+checks the inbox read-only at a fixed interval; mail that was already
+in the inbox when you connect is **not** processed — only new mail;
+it downloads message headers for every new message and the **body only
+of messages that reply to a removal request you submitted**; it stores
+the classification and a redacted snippet (emails and phone-like
+numbers scrubbed), never the raw message or attachments; it never
+changes mail flags or moves/deletes mail; you can disconnect and erase
+stored credentials at any time.
 
 Design: existing design-system classes only (`card`, `btn btn-accent`,
 `btn btn-danger`, `text-ink`, `text-muted`, `space-y-3`, ...),
@@ -502,9 +566,12 @@ monkeypatching endpoint constants).
 ### 11.3 Test matrix
 
 - Client: connect/auth (both methods), TLS context defaults, timeouts,
-  bounded max_messages/size, cursor advance across polls, UIDVALIDITY
-  reset, malformed MIME, header-only fetch for linking, body fetch only
-  when linked, logout/close idempotence, transient-error retry via job.
+  bounded max_messages/size, **forward-only first sync (cursor
+  initialized at `UIDNEXT`; pre-connect mail server-asserted never
+  fetched)**, cursor advance across polls, UIDVALIDITY adoption/reset
+  forward-only (new `UIDNEXT`, never a resweep from 0), malformed MIME,
+  header-only fetch for linking, body fetch only when linked,
+  logout/close idempotence, transient-error retry via job.
 - Pipeline: all 8 classes via synthetic mail; **phishing** (spoofed
   From + removal claim, unlinked ⇒ dropped; linked ⇒ broker-claim only),
   **malformed**, **duplicates** (same UID; same Message-ID new UID),
@@ -518,10 +585,15 @@ monkeypatching endpoint constants).
   deletes ciphertext, error-connection stops polling.
 - Web: page renders with design-system classes, provider selection,
   instructions per provider, OAuth button hidden when env unset,
-  disconnect flow, last-sync display.
+  disconnect flow, last-sync display, **trial-login connect paths
+  (auth failure ⇒ inline error + no row; success ⇒ `active` + first
+  poll enqueued; timeout ⇒ `unverified` + first poll enqueued)**,
+  **Inbound responses section renders classification/confidence/time/
+  redacted snippet, owner-scoped, with no controls**.
 - `FakeImap` + existing M5 mail tests keep passing unchanged (except
-  the confidence-gating change in §5.6, which existing tests may pin —
-  builder must check and update those assertions deliberately).
+  the confidence-gating change in §5.6 and the operator-branch
+  persistence change in §5.5, which existing tests may pin — builder
+  must check and update those assertions deliberately).
 
 ### 11.4 Live testing (blocked, documented)
 
@@ -549,7 +621,9 @@ secrets committed; example file uses placeholders.
 - Code: `core/mail/{client,providers,oauth,pipeline}.py` (pipeline split
   out of `core/jobs.py` handler at builder's discretion),
   `core/mail/classify.py` (phone-redaction extension, §9), models +
-  migration, views/urls/templates, management-command updates.
+  migration, views/urls/templates (mailbox page **and the removal-
+  request detail template + view context for the Inbound responses
+  section, §5.7**), management-command updates.
 - Tests: §11 matrix.
 - Docs: `docs/research/m8-imap-research.md` (full §4 research with
   sources + dates); `docs/security/threat-model.md` rows for mailbox
