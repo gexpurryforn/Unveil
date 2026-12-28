@@ -55,6 +55,25 @@
       </div>
     {% endif %}
 
+    <div class="card p-4 mb-5 border">
+      <h3 class="font-semibold text-ink mb-3">Inbound responses</h3>
+      {% if inbound_messages %}
+        {% for msg in inbound_messages %}
+          <div class="mb-3">
+            <div class="flex justify-between items-baseline">
+              <span class="font-medium text-ink">{{ msg.get_classification_display }}</span>
+              <span class="text-sm text-muted">
+                {{ msg.received_at|date:"M d, Y H:i" }} &middot; confidence: {{ msg.get_confidence_display|lower }}
+              </span>
+            </div>
+            <div class="text-sm text-muted">{{ msg.snippet }}</div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="text-sm text-muted mb-0">No inbound responses recorded.</p>
+      {% endif %}
+    </div>
+
     <div class="mt-5">
       {% if req.state == "DRAFT" %}
         <form method="post" action="{% url 'removal-request-authorize' req.pk %}">
