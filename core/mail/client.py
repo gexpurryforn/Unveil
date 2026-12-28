@@ -48,6 +48,27 @@ _STATUS_UIDVALIDITY_RE = re.compile(rb"UIDVALIDITY\s+(\d+)")
 _STATUS_UIDNEXT_RE = re.compile(rb"UIDNEXT\s+(\d+)")
 
 
+def _fetch_bytes(data):
+    """Concatenate imaplib FETCH response fragments into bytes."""
+    if not data:
+        return b""
+    parts = []
+    for item in data:
+        if isinstance(item, tuple):
+            parts.append(item[0] or b"")
+        elif isinstance(item, bytes):
+            parts.append(item)
+    return b" ".join(parts)
+
+
+def _fetch_literal(data):
+    """Extract the literal payload from an imaplib FETCH response, if any."""
+    for item in data or []:
+        if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], bytes):
+            return item[1]
+    return None
+
+
 class RealImapClient(ImapClient):
     """Production IMAP client (M8). Legacy-compatible constructor.
 
@@ -147,6 +168,78 @@ class RealImapClient(ImapClient):
         if not validity or not uid_next:
             return ("", 0)
         return (validity.group(1).decode("ascii"), int(uid_next.group(1)))
+
+    # -- UID cursor sync primitives (M8 spec §5.7(1)/§8) --------------------
+
+    def fetch_since(self, cursor_uid, max_messages=50):
+        """Headers-only fetch of UIDs >= cursor (INCLUSIVE), ascending, bounded.
+
+        The cursor holds "the next UID eligible for processing" (the server's
+        ``UIDNEXT`` at bootstrap), so the inclusive search skips every
+        pre-existing UID while still catching the first message arriving
+        after connect. Bodies are NEVER downloaded here — linking decides
+        that (spec §5.4 header-first). Per-UID fetch failures are skipped,
+        not fatal.
+        """
+        if self._conn is None:
+            self.connect()
+        cursor = max(0, int(cursor_uid))
+        try:
+            typ, data = self._conn.uid("SEARCH", "UID", f"{cursor}:*")
+        except Exception:
+            return []
+        if typ != "OK" or not data or data[0] is None:
+            return []
+        uids = data[0].split()[:max_messages]
+        result = []
+        for raw_uid in uids:
+            uid = raw_uid.decode("utf-8") if isinstance(raw_uid, bytes) else str(raw_uid)
+            try:
+                typ, msg_data = self._conn.uid(
+                    "FETCH",
+                    uid,
+                    f"(BODY.PEEK[HEADER.FIELDS ({LINK_HEADER_FIELDS})])",
+                )
+            except Exception:
+                continue
+            if typ != "OK" or not msg_data or msg_data[0] is None:
+                continue
+            item = msg_data[0]
+            header_bytes = (
+                item[1] if isinstance(item, tuple) and len(item) >= 2 else None
+            )
+            if header_bytes is None:
+                continue
+            result.append((uid, email.message_from_bytes(header_bytes)))
+        return result
+
+    def fetch_body(self, uid, max_size_bytes=256 * 1024):
+        """Size-checked ``BODY.PEEK[]`` fetch; None when over limit/unknown.
+
+        The ``RFC822.SIZE`` check happens BEFORE any body download, so
+        oversized mail never crosses the wire. An unknown size degrades to
+        None rather than downloading blindly; protocol failures raise
+        ``imaplib.IMAP4.error`` for the job layer to classify as transient.
+        """
+        if self._conn is None:
+            self.connect()
+        typ, data = self._conn.uid("FETCH", uid, "(RFC822.SIZE)")
+        if typ != "OK":
+            raise imaplib.IMAP4.error(f"UID FETCH {uid} (RFC822.SIZE) failed")
+        match = re.search(rb"RFC822\.SIZE\s+(\d+)", _fetch_bytes(data))
+        if not match:
+            return None
+        if int(match.group(1)) > max_size_bytes:
+            return None
+        typ, data = self._conn.uid("FETCH", uid, "(BODY.PEEK[])")
+        if typ != "OK":
+            raise imaplib.IMAP4.error(f"UID FETCH {uid} (BODY.PEEK[]) failed")
+        payload = _fetch_literal(data)
+        if payload is None:
+            raise imaplib.IMAP4.error(
+                f"UID FETCH {uid} (BODY.PEEK[]) returned no literal"
+            )
+        return payload
 
     def close(self):
         """Idempotent logout; swallows every socket error."""

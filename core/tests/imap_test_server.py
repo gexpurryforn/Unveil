@@ -32,6 +32,24 @@ _BUNDLE_RE = re.compile(
     rb"^user=(?P<user>[^\x01]+)\x01auth=Bearer (?P<token>[^\x01]+)\x01\x01$"
 )
 
+_UID_SEARCH_RE = re.compile(r"^SEARCH\s+UID\s+(\d+):(\*|\d+)\s*$", re.IGNORECASE)
+_UID_FETCH_RE = re.compile(r"^FETCH\s+(\d+)\s+\((.*)\)\s*$", re.IGNORECASE | re.DOTALL)
+_HEADER_FIELDS_RE = re.compile(r"HEADER\.FIELDS\s*\(([^)]*)\)", re.IGNORECASE)
+
+
+def _header_subset(raw: bytes, fields_str: str) -> bytes:
+    """Build the header-only literal for BODY.PEEK[HEADER.FIELDS (...)]."""
+    import email as _email
+
+    msg = _email.message_from_bytes(raw)  # legacy parser: raw header values
+    wanted = {f.strip().lower() for f in fields_str.split() if f.strip()}
+    lines = [
+        f"{name}: {value}\r\n"
+        for name, value in msg.items()
+        if name.lower() in wanted
+    ]
+    return "".join(lines).encode("utf-8", "replace")
+
 
 def generate_test_cert(dirpath):
     """Write a self-signed test cert+key into ``dirpath``; return paths."""
@@ -120,6 +138,7 @@ class FakeImapServer:
         self.delay_before_greeting = 0.0
         self.delay_before_response = {}  # command word -> seconds
         self.malformed_responses = set()  # command words answered with garbage+BAD
+        self.malformed_uid_fetch = set()  # UID FETCH targets answered with garbage+BAD
 
         # -- observations --
         # One dict per connection: {"commands": [...], "authenticate_mechanisms":
@@ -180,6 +199,9 @@ class FakeImapServer:
             "authenticate_mechanisms": [],
             "saw_expected_password": False,
             "saw_expected_token": False,
+            "uid_searches": [],   # raw "SEARCH UID <start>:<end>" keys
+            "uid_fetches": [],    # (uid:int, kind in size|headers|body)
+            "seq": 0,
         }
         with self._lock:
             self.connections.append(rec)
@@ -225,6 +247,91 @@ class FakeImapServer:
     def _record(self, rec, command):
         with self._lock:
             rec["commands"].append(command)
+
+    def _next_seq(self, rec):
+        with self._lock:
+            rec["seq"] += 1
+            return rec["seq"]
+
+    def _handle_uid(self, conn, uid_rest, tag, rec):
+        """UID SEARCH UID <start>:<end> and UID FETCH <uid> (<items>)."""
+        uid_rest = uid_rest.strip()
+
+        match = _UID_SEARCH_RE.match(uid_rest)
+        if match:
+            self._record(rec, "UID")
+            with self._lock:
+                rec["uid_searches"].append(uid_rest)
+            start = int(match.group(1))
+            end = None if match.group(2) == "*" else int(match.group(2))
+            uids = [
+                str(uid)
+                for uid, _ in sorted(self.mailbox.messages, key=lambda t: int(t[0]))
+                if int(uid) >= start and (end is None or int(uid) <= end)
+            ]
+            conn.sendall(
+                f"* SEARCH {' '.join(uids)}\r\n{tag} OK search completed\r\n".encode("utf-8")
+            )
+            return True
+
+        match = _UID_FETCH_RE.match(uid_rest)
+        if match:
+            self._record(rec, "UID")
+            uid = int(match.group(1))
+            items = match.group(2).strip()
+            items_upper = items.upper()
+            raw = self.mailbox.message_bytes(uid)
+            if raw is None:
+                # Unknown UID: OK with no FETCH data (client skips).
+                conn.sendall(f"{tag} OK fetch completed\r\n".encode("utf-8"))
+                return True
+            if self.malformed_uid_fetch and uid in self.malformed_uid_fetch:
+                conn.sendall(
+                    b"* garbage-fetch-response\r\n"
+                    + f"{tag} BAD malformed\r\n".encode("utf-8")
+                )
+                return True
+            seq = self._next_seq(rec)
+            if "RFC822.SIZE" in items_upper:
+                with self._lock:
+                    rec["uid_fetches"].append((uid, "size"))
+                conn.sendall(
+                    f"* {seq} FETCH (RFC822.SIZE {len(raw)})\r\n"
+                    f"{tag} OK fetch completed\r\n".encode("utf-8")
+                )
+                return True
+            if "BODY.PEEK[]" in items_upper or "BODY[]" in items_upper:
+                with self._lock:
+                    rec["uid_fetches"].append((uid, "body"))
+                # RFC 3501: the literal is exactly {n} bytes and the
+                # closing ")" follows immediately — an extra CRLF before
+                # it desynchronizes imaplib's trailer parsing.
+                conn.sendall(
+                    f"* {seq} FETCH (BODY[] {{{len(raw)}}}\r\n".encode("utf-8")
+                    + raw
+                    + b")\r\n"
+                    + f"{tag} OK fetch completed\r\n".encode("utf-8")
+                )
+                return True
+            if "HEADER.FIELDS" in items_upper:
+                with self._lock:
+                    rec["uid_fetches"].append((uid, "headers"))
+                fields_match = _HEADER_FIELDS_RE.search(items)
+                fields = fields_match.group(1) if fields_match else ""
+                literal = _header_subset(raw, fields)
+                conn.sendall(
+                    f"* {seq} FETCH (BODY[HEADER.FIELDS ({fields})] {{{len(literal)}}}\r\n".encode("utf-8")
+                    + literal
+                    + b")\r\n"
+                    + f"{tag} OK fetch completed\r\n".encode("utf-8")
+                )
+                return True
+            # Unsupported items: OK with no data.
+            conn.sendall(f"{tag} OK fetch completed\r\n".encode("utf-8"))
+            return True
+
+        conn.sendall(f"{tag} BAD unknown UID command\r\n".encode("utf-8"))
+        return True
 
     def _handle_line(self, conn, line, rec):
         """Process one client command line. False => close connection."""
@@ -306,6 +413,10 @@ class FakeImapServer:
                 f"{'completed' if ok else 'failed'}\r\n".encode("utf-8")
             )
             return True
+
+        if command == "UID":
+            uid_rest = rest.split(" ", 1)[1] if " " in rest else ""
+            return self._handle_uid(conn, uid_rest, tag, rec)
 
         if command == "CAPABILITY":
             # imaplib issues CAPABILITY during IMAP4 initialization.
