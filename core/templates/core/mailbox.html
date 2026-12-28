@@ -21,6 +21,32 @@
       </div>
     {% endif %}
 
+    {% if oauth == "connected" %}
+      <div class="card p-4 mb-5 border">
+        <p class="text-sm text-muted mb-0">
+          Mailbox connected. The first sync will run shortly; poll results
+          appear under each connection.
+        </p>
+      </div>
+    {% endif %}
+
+    {% if oauth == "error" %}
+      <div class="card p-4 mb-5 border">
+        <p class="text-sm text-muted mb-0">
+          Mailbox connection could not be completed. Please try again; if it
+          keeps failing, check the provider&rsquo;s account settings.
+        </p>
+      </div>
+    {% endif %}
+
+    {% if oauth_error == "email_required" %}
+      <div class="card p-4 mb-5 border">
+        <p class="text-sm text-muted mb-0">
+          Enter your mailbox address in the form below before continuing.
+        </p>
+      </div>
+    {% endif %}
+
     {% if connect_error %}
       <div class="card p-4 mb-5 border">
         <p class="text-sm text-ink mb-0">{{ connect_error }}</p>
@@ -90,12 +116,7 @@
       {% for provider in providers %}
         <div class="mb-4">
           <div class="font-medium text-ink mb-2">{{ provider.display_name }}</div>
-          <p class="text-sm text-muted mb-2">{{ provider.instructions }}</p>
-          {% if provider.oauth_available %}
-            <a href="{% url 'mailbox-oauth-start' provider.slug %}" class="btn btn-accent btn-sm">
-              Connect with {{ provider.display_name }}
-            </a>
-          {% endif %}
+          <p class="text-sm text-muted mb-0">{{ provider.instructions }}</p>
         </div>
       {% endfor %}
       <form method="post" action="{% url 'mailbox-connect' %}">
@@ -138,7 +159,19 @@
         </div>
         <div class="mt-6">
           <button type="submit" class="btn btn-primary">Connect mailbox</button>
+          {% for provider in providers %}
+            {% if provider.oauth_available %}
+              <button type="submit" class="btn btn-accent ml-3"
+                      formaction="{% url 'mailbox-oauth-start' provider.slug %}">
+                Continue with {{ provider.display_name }}
+              </button>
+            {% endif %}
+          {% endfor %}
         </div>
+        <p class="form-hint mt-3">
+          The Continue buttons use the mailbox address above and never ask
+          for or store your primary account password.
+        </p>
       </form>
     </div>
   </div>

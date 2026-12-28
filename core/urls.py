@@ -63,4 +63,16 @@ urlpatterns = [
         mailbox_views.mailbox_disconnect,
         name="mailbox-disconnect",
     ),
+    # OAuth consent flow (M8 Task 10). Start is POST-only on purpose: the
+    # mailbox address must never ride in a URL.
+    path(
+        "mailbox/oauth/<slug:slug>/start/",
+        mailbox_views.mailbox_oauth_start,
+        name="mailbox-oauth-start",
+    ),
+    path(
+        "mailbox/oauth/<slug:slug>/callback/",
+        mailbox_views.mailbox_oauth_callback,
+        name="mailbox-oauth-callback",
+    ),
 ]

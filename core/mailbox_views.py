@@ -19,19 +19,26 @@ go through the ``_trial_client`` seam and revocation through
 
 import json
 import logging
+import secrets as pysecrets
+from datetime import timedelta
 
 import imaplib
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 
 from core.mail import oauth
+from core.mail.oauth import build_consent_url, exchange_code, generate_pkce
 from core.mail.providers import (
     PROVIDERS,
+    OAuthNotConfigured,
     get_provider,
     oauth_configured,
+    oauth_settings,
 )
 from core.models import MailboxConnection, ScheduledJob
 from core.rate_limit import get_mailbox_connect_limit, rate_limit_view
@@ -62,6 +69,8 @@ def _page_context(request, **extra):
         "connections": request.user.mailbox_connections.all(),
         "providers": _provider_options(),
         "disconnected": request.GET.get("disconnected") == "1",
+        "oauth": request.GET.get("oauth", ""),
+        "oauth_error": request.GET.get("oauth_error", ""),
     }
     context.update(extra)
     return context
@@ -280,3 +289,153 @@ def mailbox_disconnect(request, pk):
     conn.delete()
     logger.info("mailbox disconnected: connection %s", conn_pk)
     return redirect(reverse("mailbox") + "?disconnected=1")
+
+
+# ---------------------------------------------------------------------------
+# OAuth consent flow (spec §7.2/§10, Review Focus #3)
+# ---------------------------------------------------------------------------
+
+
+@login_required
+def mailbox_oauth_start(request, slug):
+    """Begin the provider consent flow. POST-only.
+
+    POST-only is deliberate: the mailbox address must never ride in a URL
+    (query strings leak into access logs). The connect form's per-provider
+    "Continue with …" buttons POST the shared form data here via
+    ``formaction``.
+
+    Builds the authorize URL with PKCE (S256) + a random state, and stashes
+    the one-time bundle (verifier, state, email, user id, redirect URI) in
+    the user's session. The route 404s when the provider has no OAuth or
+    the deployment lacks client credentials — the UI hides the button in
+    that case.
+    """
+    if request.method != "POST":
+        return redirect("mailbox")
+    try:
+        provider = get_provider(slug)
+    except ValueError:
+        raise Http404("Unknown provider")
+    if not oauth_configured(provider):
+        raise Http404("Provider OAuth is not configured for this deployment")
+
+    email_address = (request.POST.get("email") or "").strip()
+    if not email_address:
+        return redirect(reverse("mailbox") + "?oauth_error=email_required")
+    try:
+        validate_email(email_address)
+    except ValidationError:
+        return redirect(reverse("mailbox") + "?oauth_error=email_required")
+
+    try:
+        client_id, _client_secret = oauth_settings(provider)
+    except OAuthNotConfigured:
+        raise Http404("Provider OAuth is not configured for this deployment")
+
+    verifier, challenge = generate_pkce()
+    state = pysecrets.token_urlsafe(16)
+    redirect_uri = request.build_absolute_uri(
+        reverse("mailbox-oauth-callback", args=[slug])
+    )
+    request.session["mailbox_oauth"] = {
+        "provider": slug,
+        "state": state,
+        "verifier": verifier,
+        "email": email_address,
+        "user_id": request.user.pk,
+        "redirect_uri": redirect_uri,
+    }
+    consent_url = build_consent_url(
+        provider,
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        state=state,
+        code_challenge=challenge,
+    )
+    return redirect(consent_url)
+
+
+@login_required
+def mailbox_oauth_callback(request, slug):
+    """Complete the consent flow: validate single-use state, exchange code.
+
+    The session blob is POPPED before any validation outcome (single use —
+    replays, state mismatches, and provider-mismatched callbacks all die
+    here without an exchange). Failures redirect with a generic copy and
+    log only machine reasons/codes: provider response content never
+    reaches the page, the logs, or the database.
+    """
+    blob = request.session.pop("mailbox_oauth", None)
+
+    def _fail(reason: str):
+        # Machine reasons only — never provider response content.
+        logger.info("mailbox oauth callback rejected: %s", reason)
+        return redirect(reverse("mailbox") + "?oauth=error")
+
+    if blob is None:
+        return _fail("no-session-state")
+    if request.GET.get("error"):
+        return _fail("provider-error-param")
+    if blob.get("provider") != slug:
+        return _fail("provider-mismatch")
+    if blob.get("user_id") != request.user.pk:
+        return _fail("user-mismatch")
+    state = request.GET.get("state") or ""
+    if not state or state != blob.get("state"):
+        return _fail("state-mismatch")
+
+    try:
+        provider = get_provider(slug)
+        client_id, client_secret = oauth_settings(provider)
+        bundle = exchange_code(
+            provider,
+            client_id=client_id,
+            client_secret=client_secret,
+            code=request.GET.get("code") or "",
+            redirect_uri=blob["redirect_uri"],
+            code_verifier=blob["verifier"],
+        )
+    except (ValueError, OAuthNotConfigured):
+        return _fail("provider-unavailable")
+    except oauth.OAuthError as exc:
+        # exc.code is a machine code; the exception never carries body text.
+        logger.info("mailbox oauth exchange failed: %s", exc.code)
+        return _fail("exchange-failed")
+
+    # Create/refresh the connection as active. The consent redirect plus a
+    # successful exchange IS the validation (spec §5.7 ruling 3); the sync
+    # cursor is left uninitialized — the first poll adopts the server epoch
+    # forward-only (spec §7.2).
+    conn, _created = MailboxConnection.objects.get_or_create(
+        user=request.user,
+        email_address=blob["email"],
+        defaults={
+            "provider": slug,
+            "auth_method": MailboxConnection.AuthMethod.OAUTH2,
+            "status": MailboxConnection.Status.ACTIVE,
+        },
+    )
+    conn.provider = slug
+    conn.auth_method = MailboxConnection.AuthMethod.OAUTH2
+    conn.status = MailboxConnection.Status.ACTIVE
+    conn.last_error = ""
+    conn.save()
+    secret = {
+        "access_token": bundle.access_token,
+        "refresh_token": bundle.refresh_token or "",
+        "expires_at": (
+            timezone.now() + timedelta(seconds=bundle.expires_in)
+        ).isoformat(),
+        "scope": bundle.scope,
+    }
+    conn.set_secret(json.dumps(secret))
+    conn.save(update_fields=["secret"])
+
+    from core.mail.pipeline import enqueue_mailbox_poll
+
+    enqueue_mailbox_poll(conn)
+    logger.info(
+        "mailbox oauth connected: user=%s provider=%s", request.user.pk, slug
+    )
+    return redirect(reverse("mailbox") + "?oauth=connected")
