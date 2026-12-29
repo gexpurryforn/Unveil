@@ -50,11 +50,11 @@
 - Consumes: M5 `ManualAdapter` (validate/submit/confirm), `registry.register/adapter_for`.
 - Produces: `adapter_for("web_form")` → `WebFormSubmissionAdapter` (a `ManualAdapter`); `SubmissionResult(ok=True, prepared=True, evidence={"broker_slug", "opt_out_url"})` + a `SubmissionAttempt(state="prepared", channel="web_form", evidence={"broker_slug", "opt_out_url", "procedure"})` for any APPROVED web_form request on a broker with a documented procedure. Task 8's confirm-gate extension consumes this.
 
-- [ ] **Step 1: Write failing tests** — `test_submissions_webform.py`: (a) registry routes `web_form`; (b) submit on APPROVED request (broker with `opt_out_url` + `verification_notes`) returns ok+prepared, creates exactly one `prepared` attempt whose evidence contains opt_out_url + procedure and NO identity data (assert no payload values in evidence); (c) replay short-circuits (second submit → `idempotency_replay`, still one attempt); (d) non-APPROVED / missing stamps → PERMANENT, no attempt; (e) broker without documented procedure → PERMANENT error; (f) the adapter module defines no `submission_url`/HTTP attributes (structural honesty pin); (g) `confirm()` marks confirmed + audit event (mirrors manual tests).
-- [ ] **Step 2: Run — expect FAIL** (module still fabricated).
-- [ ] **Step 3: Delete the four fabricated modules + old test file; rewrite `web_form.py` as the ManualAdapter subclass; update `__init__.py`.**
-- [ ] **Step 4: Run — expect PASS**, then full `core.tests` green (expect 443 − 0 + new; the 14 removed tests are gone, everything else unchanged).
-- [ ] **Step 5: Commit** `feat(m6)!: remove fabricated web-form HTTP adapters; web_form degrades to real prepared-manual packages` (body: why — research found no documented programmatic interfaces; keyword-grep success = false-removal-claim risk; identity data in evidence; no idempotency).
+- [x] **Step 1: Write failing tests** — `test_submissions_webform.py`: (a) registry routes `web_form`; (b) submit on APPROVED request (broker with `opt_out_url` + `verification_notes`) returns ok+prepared, creates exactly one `prepared` attempt whose evidence contains opt_out_url + procedure and NO identity data (assert no payload values in evidence); (c) replay short-circuits (second submit → `idempotency_replay`, still one attempt); (d) non-APPROVED / missing stamps → PERMANENT, no attempt; (e) broker without documented procedure → PERMANENT error; (f) the adapter module defines no `submission_url`/HTTP attributes (structural honesty pin); (g) `confirm()` marks confirmed + audit event (mirrors manual tests).
+- [x] **Step 2: Run — expect FAIL** (module still fabricated).
+- [x] **Step 3: Delete the four fabricated modules + old test file; rewrite `web_form.py` as the ManualAdapter subclass; update `__init__.py`.**
+- [x] **Step 4: Run — expect PASS**, then full `core.tests` green (expect 443 − 0 + new; the 14 removed tests are gone, everything else unchanged).
+- [x] **Step 5: Commit** `feat(m6)!: remove fabricated web-form HTTP adapters; web_form degrades to real prepared-manual packages` (body: why — research found no documented programmatic interfaces; keyword-grep success = false-removal-claim risk; identity data in evidence; no idempotency).
 
 ---
 
@@ -67,11 +67,11 @@
 **Interfaces:**
 - Produces: `format_disclosure_block(disclose_fields, profile_payload, labels=None) -> list[str]` (the "- Label: value" lines, default `labels=FIELD_LABELS`); `build_deletion_email(..., extra_lines=None)` — when `extra_lines` is a non-empty list, those lines are inserted after the legal/deadline block and before the disclosure intro; `None` ⇒ byte-identical output to today.
 
-- [ ] **Step 1: Write failing tests** — golden-output pin: `build_deletion_email(...)` (no extra_lines) equals the exact current output for a fixed fixture (capture from today's implementation); with `extra_lines=["X"]` the lines appear between the deadline paragraph and "Information to identify my records"; `format_disclosure_block` returns the same lines the full letter embeds; custom labels honored.
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** (pure refactor + additive parameter; `build_deletion_email` calls `format_disclosure_block` internally).
-- [ ] **Step 4: Run — PASS**, plus `core.tests.test_submissions_email` + `core.tests.test_m4e_journeys` green (no behavior change).
-- [ ] **Step 5: Commit** `feat(m6): letters disclosure-block helper + additive extra_lines (output-identical default)`.
+- [x] **Step 1: Write failing tests** — golden-output pin: `build_deletion_email(...)` (no extra_lines) equals the exact current output for a fixed fixture (capture from today's implementation); with `extra_lines=["X"]` the lines appear between the deadline paragraph and "Information to identify my records"; `format_disclosure_block` returns the same lines the full letter embeds; custom labels honored.
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** (pure refactor + additive parameter; `build_deletion_email` calls `format_disclosure_block` internally).
+- [x] **Step 4: Run — PASS**, plus `core.tests.test_submissions_email` + `core.tests.test_m4e_journeys` green (no behavior change).
+- [x] **Step 5: Commit** `feat(m6): letters disclosure-block helper + additive extra_lines (output-identical default)`.
 
 ---
 
@@ -85,11 +85,11 @@
 - Consumes: Task 2 helpers.
 - Produces: `BrokerEmailWorkflow` class attributes: `slug: str`, `language: str = "en"`, `request_kind: str`, `required_fields: tuple`, `preferred_fields: tuple`, `subject_override: str` (format with `{broker_name}`; "" ⇒ generic), `extra_lines: tuple`, `expected_period: str`, `limitations: str`, `evidence_sources: tuple` (of `(url, accessed)` strings); methods `match_fields(disclose_fields) -> list[str]` (order-stable: required first, then preferred, filtered to disclose_fields) and `build_request(*, profile_payload, broker, jurisdiction, disclose_fields) -> tuple[str, str]` (default: generic letter + `extra_lines` + subject override). Registry: `register_workflow(wf)`, `get_workflow(slug) -> BrokerEmailWorkflow | None`, `WORKFLOWS: dict`.
 
-- [ ] **Step 1: Write failing tests** — registry round-trip + unknown slug → None; a dummy workflow: `match_fields` filters/orders correctly; default `build_request` output contains extra lines + overridden subject and only match fields; empty-match edge (disclose_fields ∩ match = empty) raises ValueError from build_deletion_email (documented; validate() prevents it upstream).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** base + registry; `workflows/__init__.py` imports the five concrete modules once they exist (Task 4/5 land first in import order — sequence the __init__ imports in Task 5's commit, or import lazily here and extend later; choose: keep `__init__.py` registry-only until Task 5 adds imports).
-- [ ] **Step 4: Run — PASS.**
-- [ ] **Step 5: Commit** `feat(m6): broker email-workflow base + registry`.
+- [x] **Step 1: Write failing tests** — registry round-trip + unknown slug → None; a dummy workflow: `match_fields` filters/orders correctly; default `build_request` output contains extra lines + overridden subject and only match fields; empty-match edge (disclose_fields ∩ match = empty) raises ValueError from build_deletion_email (documented; validate() prevents it upstream).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** base + registry; `workflows/__init__.py` imports the five concrete modules once they exist (Task 4/5 land first in import order — sequence the __init__ imports in Task 5's commit, or import lazily here and extend later; choose: keep `__init__.py` registry-only until Task 5 adds imports).
+- [x] **Step 4: Run — PASS.**
+- [x] **Step 5: Commit** `feat(m6): broker email-workflow base + registry`.
 
 ---
 
@@ -103,11 +103,11 @@
 - Consumes: Task 3 base, Task 2 helpers.
 - Produces: `SerasaExperianWorkflow` registered for slug `serasa-experian`; `language="pt-br"`; `request_kind="lgpd_erasure"`; `required_fields=("legal_name",)`; `preferred_fields=("date_of_birth", "addresses", "emails", "phones")`; `subject_override="Solicitação de eliminação de dados pessoais (LGPD, art. 18) — {broker_name}"`; overrides `build_request` with a full PT-BR letter: cites LGPD Lei nº 13.709/2018 art. 18 (incisos IV–VI), identifies the data subject via `format_disclosure_block(..., labels=PT_LABELS)`, requests written confirmation, notes retention exceptions (art. 16) are acknowledged; `expected_period="Web LGPD form: até 5 dias úteis (official help article); LGPD art. 19: 15 days for confirmation/access; DPO email route: 'prazo razoável' per policy (researched 2026-12-29)"`; `limitations` records the CPF-matching gap + web-route selfie/ID wall (manual-only, never transmitted); `evidence_sources` = official policy + help URLs accessed 2026-12-29.
 
-- [ ] **Step 1: Write failing tests** — PT-BR markers present ("eliminação", "LGPD", "art. 18", "encarregado"); subject override exact; minimization: body contains legal_name but NOT aliases/DOB-when-not-preferred... (DOB IS preferred — assert aliases excluded, and when payload lacks emails/phones/addresses the letter omits those blocks); required-field gate data present for validate (Task 6 consumes).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** the module + register.
-- [ ] **Step 4: Run — PASS.**
-- [ ] **Step 5: Commit** `feat(m6): Serasa Experian LGPD email workflow (pt-BR)`.
+- [x] **Step 1: Write failing tests** — PT-BR markers present ("eliminação", "LGPD", "art. 18", "encarregado"); subject override exact; minimization: body contains legal_name but NOT aliases/DOB-when-not-preferred... (DOB IS preferred — assert aliases excluded, and when payload lacks emails/phones/addresses the letter omits those blocks); required-field gate data present for validate (Task 6 consumes).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** the module + register.
+- [x] **Step 4: Run — PASS.**
+- [x] **Step 5: Commit** `feat(m6): Serasa Experian LGPD email workflow (pt-BR)`.
 
 ---
 
@@ -125,11 +125,11 @@
 - `amar_porichoy`: required `("legal_name",)`, preferred `("phones", "emails")`; subject `"Account and personal data deletion request — {broker_name}"`; extra_lines reference their documented delete-account page + privacy contact, request deletion of profiles/data + written confirmation; period "email reply within 24 hours (official contact page)"; limitations: rights framing implicit (privacy contact, not codified procedure); self-service route requires account login.
 - Each: `evidence_sources` = official URLs + 2026-12-29.
 
-- [ ] **Step 1: Write failing tests** — per broker: subject exact; citation markers present (e.g. "1798.105", "art. 21"/"Article 21", "30 days"/"thirty", "delete-account"); minimization absence assertions (aliases never appear; non-preferred fields absent); registry `get_workflow` returns each slug.
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** four modules + `__init__` imports.
-- [ ] **Step 4: Run — PASS** (all workflow tests).
-- [ ] **Step 5: Commit** `feat(m6): broker email workflows — 192.com, Whitepages, Bangladesh Whitepages, Amar Porichoy`.
+- [x] **Step 1: Write failing tests** — per broker: subject exact; citation markers present (e.g. "1798.105", "art. 21"/"Article 21", "30 days"/"thirty", "delete-account"); minimization absence assertions (aliases never appear; non-preferred fields absent); registry `get_workflow` returns each slug.
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** four modules + `__init__` imports.
+- [x] **Step 4: Run — PASS** (all workflow tests).
+- [x] **Step 5: Commit** `feat(m6): broker email workflows — 192.com, Whitepages, Bangladesh Whitepages, Amar Porichoy`.
 
 ---
 
@@ -143,11 +143,11 @@
 - Consumes: Tasks 3–5 (`get_workflow`), M5 adapter internals unchanged otherwise.
 - Produces: `EmailSubmissionAdapter.validate` adds: when `get_workflow(req.broker.slug)` exists, every `workflow.required_fields` entry must be in `plan.fields` AND non-empty in the payload, else error `"broker {slug} workflow requires unavailable fields: ..."`. `submit` builds the letter via `workflow.build_request(...)` when a workflow exists, else the existing generic call. Evidence/attempt/transition/classification logic untouched.
 
-- [ ] **Step 1: Write failing tests** — integration (locmem): APPROVED request for `serasa-experian` → sent message subject/body are the PT-BR workflow letter; only match fields disclosed (body excludes "aliases" values); for `192-com` → UK GDPR citation present; evidence == `{broker_slug, message_id}` (assert NO identity substring anywhere in evidence); replay: second submit → no new message (locmem outbox length stays 1), `idempotency_replay`; unapproved → no send; missing required field (payload without legal_name) → PERMANENT with the workflow error, no send; transient classification unchanged (existing tests).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** the hook in `validate` + `submit`.
-- [ ] **Step 4: Run — PASS** + full suite green.
-- [ ] **Step 5: Commit** `feat(m6): email adapter consults broker workflows (minimized letters, required-field gate)`.
+- [x] **Step 1: Write failing tests** — integration (locmem): APPROVED request for `serasa-experian` → sent message subject/body are the PT-BR workflow letter; only match fields disclosed (body excludes "aliases" values); for `192-com` → UK GDPR citation present; evidence == `{broker_slug, message_id}` (assert NO identity substring anywhere in evidence); replay: second submit → no new message (locmem outbox length stays 1), `idempotency_replay`; unapproved → no send; missing required field (payload without legal_name) → PERMANENT with the workflow error, no send; transient classification unchanged (existing tests).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** the hook in `validate` + `submit`.
+- [x] **Step 4: Run — PASS** + full suite green.
+- [x] **Step 5: Commit** `feat(m6): email adapter consults broker workflows (minimized letters, required-field gate)`.
 
 ---
 
@@ -160,11 +160,11 @@
 **Interfaces:**
 - Produces: `whitepages` record: `submission_channels` += `{"channel": "email", "value": "privacyrequest@whitepages.com", "basis": "sourced"}`; `privacy_email` corrected `support@whitepages.com` → `privacyrequest@whitepages.com` (official consumer-rights page: privacy requests go to privacyrequest@; support@ is marketing-unsub per Data Policy); new fact(s) with source_url + checked_at 2026-12-29 + basis. `192-com` record: += `{"channel": "email", "value": "feedback@192.com", "basis": "sourced"}` + fact citing Privacy Notice §5 + T&C §16. `truecaller` record: add a fact recording the nuance (unlisting web form is reCAPTCHA-gated ⇒ manual-assist; support@truecaller.com is a documented *assistance* contact, not a documented unlisting submission channel). `beenverified`/`truthfinder`: append dated facts/notes from the 2026-12-29 official reads (BeenVerified: search→select→verification-link→confirmation-email, ~24h; TruthFinder: PeopleConnect suppression center, name+DOB+verifiable phone/email, "a few days"). All edits keep `last_verified_at`/`next_review_at` semantics; channel `basis` values must pass the registry validator.
 
-- [ ] **Step 1: Write failing tests** — import both seed files into a fresh registry: whitepages has an email channel == privacyrequest@whitepages.com and `privacy_email` == privacyrequest@; 192-com has email channel feedback@192.com; every channel entry has basis ∈ allowed; every new fact has checked_at + source_url; importing twice is idempotent (second run created=0).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Edit the JSON records.**
-- [ ] **Step 4: Run — PASS** + `manage.py import_seed` twice locally (idempotent) + full suite green.
-- [ ] **Step 5: Commit** `feat(m6): seed records — whitepages/192-com email channels, privacy_email fix, dated provenance facts`.
+- [x] **Step 1: Write failing tests** — import both seed files into a fresh registry: whitepages has an email channel == privacyrequest@whitepages.com and `privacy_email` == privacyrequest@; 192-com has email channel feedback@192.com; every channel entry has basis ∈ allowed; every new fact has checked_at + source_url; importing twice is idempotent (second run created=0).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Edit the JSON records.**
+- [x] **Step 4: Run — PASS** + `manage.py import_seed` twice locally (idempotent) + full suite green.
+- [x] **Step 5: Commit** `feat(m6): seed records — whitepages/192-com email channels, privacy_email fix, dated provenance facts`.
 
 ---
 
@@ -177,11 +177,11 @@
 **Interfaces:**
 - Produces: create view validates `channel ∈ {"email", "web_form", "manual"}`; POST channel `"manual"` is stored as the broker's documented `web_form` channel value when the broker has one, else `"manual"`; channel `"email"` at creation requires the broker to document an email channel OR have `privacy_email` (else re-render with error — runtime adapter check remains the backstop). Detail view confirm gate extends to prepared-attempt channels: `req.channel in ("manual", "web_form")` with a `prepared` attempt (existing manual behavior unchanged, including the APPROVED→SENT transition + deadline). Templates: creation form gains a second radio "Guided manual" with hint (Unveil prepares the disclosure package + your broker's documented procedure; you complete the submission at the broker, then confirm here); detail page's confirm block covers web_form and shows `opt_out_url` + procedure for prepared attempts. Design-system classes only.
 
-- [ ] **Step 1: Write failing tests** — journeys: (a) create with bogus channel ("hacked") → not stored, error surfaced; (b) create email-channel request for a broker with email channel → DRAFT; approve; send via locmem → SENT (regression of M5 path); (c) create "guided manual" for a web_form broker (e.g. truecaller) → channel stored web_form; approve; scheduler/handler submit → prepared attempt; detail page shows procedure + confirm; owner confirms → SENT + deadline set; (d) non-owner confirm → 404; (e) confirm without prepared attempt (e.g. fresh manual request pre-send) → no transition; (f) email choice for a broker with no email channel/privacy_email → creation error.
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** view + template changes.
-- [ ] **Step 4: Run — PASS** + full suite green.
-- [ ] **Step 5: Commit** `feat(m6): channel validation + guided-manual choice + web_form confirm path`.
+- [x] **Step 1: Write failing tests** — journeys: (a) create with bogus channel ("hacked") → not stored, error surfaced; (b) create email-channel request for a broker with email channel → DRAFT; approve; send via locmem → SENT (regression of M5 path); (c) create "guided manual" for a web_form broker (e.g. truecaller) → channel stored web_form; approve; scheduler/handler submit → prepared attempt; detail page shows procedure + confirm; owner confirms → SENT + deadline set; (d) non-owner confirm → 404; (e) confirm without prepared attempt (e.g. fresh manual request pre-send) → no transition; (f) email choice for a broker with no email channel/privacy_email → creation error.
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** view + template changes.
+- [x] **Step 4: Run — PASS** + full suite green.
+- [x] **Step 5: Commit** `feat(m6): channel validation + guided-manual choice + web_form confirm path`.
 
 ---
 
@@ -189,26 +189,26 @@
 
 **Files:** Modify `PROJECT.md`, `docs/roadmap.md`, `CHANGELOG.md`, `README.md`, `docs/security/threat-model.md`; research brief already committed.
 
-- [ ] **Step 1:** Update PROJECT.md (M6 completed-features entry: what was built, what was REMOVED and why, test counts, honest label), roadmap (M6 section status), CHANGELOG (`[Unreleased]` M6 entry — must state: implemented + synthetically tested + verified against official broker documentation; NOT live-verified; fabricated-adapter removal called out), README (capability paragraph: email workflows for 5 brokers, guided manual for walled flows, no CAPTCHA bypass, no live submissions), threat-model rows (M6: no fabricated channels; letter minimization; manual-assist walls; record provenance; evidence hygiene).
-- [ ] **Step 2:** Verify every claim against code/tests (no "live-tested", no "works with Broker X" beyond synthetic).
-- [ ] **Step 3:** Commit `docs(m6): project context, changelog, roadmap, threat model — honest status labels`.
+- [x] **Step 1:** Update PROJECT.md (M6 completed-features entry: what was built, what was REMOVED and why, test counts, honest label), roadmap (M6 section status), CHANGELOG (`[Unreleased]` M6 entry — must state: implemented + synthetically tested + verified against official broker documentation; NOT live-verified; fabricated-adapter removal called out), README (capability paragraph: email workflows for 5 brokers, guided manual for walled flows, no CAPTCHA bypass, no live submissions), threat-model rows (M6: no fabricated channels; letter minimization; manual-assist walls; record provenance; evidence hygiene).
+- [x] **Step 2:** Verify every claim against code/tests (no "live-tested", no "works with Broker X" beyond synthetic).
+- [x] **Step 3:** Commit `docs(m6): project context, changelog, roadmap, threat model — honest status labels`.
 
 ---
 
 ### Task 10: Full verification + adversarial review + fixes
 
-- [ ] **Step 1:** Battery: full `core.tests`; `manage.py check`; `makemigrations --check --dry-run` (expect none — no model changes); `import_seed` ×2; `git diff main...HEAD -- requirements.txt` empty.
-- [ ] **Step 2:** Dispatch fresh-context adversarial subagent (general) with: the diff range, this plan, the research brief, the owner's §5/§7 lists (accidental disclosure, duplicate requests, authorization bypass, wrong broker assumptions, false removal claims, unsafe retries, cross-user exposure, stale research claims). Read-only review.
-- [ ] **Step 3:** Re-grade findings; fix Critical/Important in ONE pass, each RED→GREEN; ledger Minors honestly.
-- [ ] **Step 4:** Re-run battery green; commit fixes `fix(m6): adversarial-review fixes ...`.
+- [x] **Step 1:** Battery: full `core.tests`; `manage.py check`; `makemigrations --check --dry-run` (expect none — no model changes); `import_seed` ×2; `git diff main...HEAD -- requirements.txt` empty.
+- [x] **Step 2:** Dispatch fresh-context adversarial subagent (general) with: the diff range, this plan, the research brief, the owner's §5/§7 lists (accidental disclosure, duplicate requests, authorization bypass, wrong broker assumptions, false removal claims, unsafe retries, cross-user exposure, stale research claims). Read-only review.
+- [x] **Step 3:** Re-grade findings; fix Critical/Important in ONE pass, each RED→GREEN; ledger Minors honestly.
+- [x] **Step 4:** Re-run battery green; commit fixes `fix(m6): adversarial-review fixes ...`.
 
 ---
 
 ### Task 11: Push, PR, CI, merge
 
-- [ ] **Step 1:** Push `m6-broker-integration`; open PR against `main` (body: summary, evidence, the removed-fabricated-adapters callout, deferred minors, honest labels, blockers).
-- [ ] **Step 2:** Watch CI (test + docker); fix failures; merge `--no-ff` with convention message `Merge branch 'm6-broker-integration' — M6 real broker integrations`; push main.
-- [ ] **Step 3:** Verify `origin/main` == `main`, tree clean, no new tags, no deploy. Final report: shipped, evidence, rulings, deferred minors, blockers.
+- [x] **Step 1:** Push `m6-broker-integration`; open PR against `main` (body: summary, evidence, the removed-fabricated-adapters callout, deferred minors, honest labels, blockers).
+- [x] **Step 2:** Watch CI (test + docker); fix failures; merge `--no-ff` with convention message `Merge branch 'm6-broker-integration' — M6 real broker integrations`; push main.
+- [x] **Step 3:** Verify `origin/main` == `main`, tree clean, no new tags, no deploy. Final report: shipped, evidence, rulings, deferred minors, blockers.
 
 ---
 
