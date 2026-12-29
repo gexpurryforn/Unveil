@@ -177,11 +177,11 @@
 **Interfaces:**
 - Produces: create view validates `channel ∈ {"email", "web_form", "manual"}`; POST channel `"manual"` is stored as the broker's documented `web_form` channel value when the broker has one, else `"manual"`; channel `"email"` at creation requires the broker to document an email channel OR have `privacy_email` (else re-render with error — runtime adapter check remains the backstop). Detail view confirm gate extends to prepared-attempt channels: `req.channel in ("manual", "web_form")` with a `prepared` attempt (existing manual behavior unchanged, including the APPROVED→SENT transition + deadline). Templates: creation form gains a second radio "Guided manual" with hint (Unveil prepares the disclosure package + your broker's documented procedure; you complete the submission at the broker, then confirm here); detail page's confirm block covers web_form and shows `opt_out_url` + procedure for prepared attempts. Design-system classes only.
 
-- [ ] **Step 1: Write failing tests** — journeys: (a) create with bogus channel ("hacked") → not stored, error surfaced; (b) create email-channel request for a broker with email channel → DRAFT; approve; send via locmem → SENT (regression of M5 path); (c) create "guided manual" for a web_form broker (e.g. truecaller) → channel stored web_form; approve; scheduler/handler submit → prepared attempt; detail page shows procedure + confirm; owner confirms → SENT + deadline set; (d) non-owner confirm → 404; (e) confirm without prepared attempt (e.g. fresh manual request pre-send) → no transition; (f) email choice for a broker with no email channel/privacy_email → creation error.
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** view + template changes.
-- [ ] **Step 4: Run — PASS** + full suite green.
-- [ ] **Step 5: Commit** `feat(m6): channel validation + guided-manual choice + web_form confirm path`.
+- [x] **Step 1: Write failing tests** — journeys: (a) create with bogus channel ("hacked") → not stored, error surfaced; (b) create email-channel request for a broker with email channel → DRAFT; approve; send via locmem → SENT (regression of M5 path); (c) create "guided manual" for a web_form broker (e.g. truecaller) → channel stored web_form; approve; scheduler/handler submit → prepared attempt; detail page shows procedure + confirm; owner confirms → SENT + deadline set; (d) non-owner confirm → 404; (e) confirm without prepared attempt (e.g. fresh manual request pre-send) → no transition; (f) email choice for a broker with no email channel/privacy_email → creation error.
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** view + template changes.
+- [x] **Step 4: Run — PASS** + full suite green.
+- [x] **Step 5: Commit** `feat(m6): channel validation + guided-manual choice + web_form confirm path`.
 
 ---
 
