@@ -125,11 +125,11 @@
 - `amar_porichoy`: required `("legal_name",)`, preferred `("phones", "emails")`; subject `"Account and personal data deletion request — {broker_name}"`; extra_lines reference their documented delete-account page + privacy contact, request deletion of profiles/data + written confirmation; period "email reply within 24 hours (official contact page)"; limitations: rights framing implicit (privacy contact, not codified procedure); self-service route requires account login.
 - Each: `evidence_sources` = official URLs + 2026-12-29.
 
-- [ ] **Step 1: Write failing tests** — per broker: subject exact; citation markers present (e.g. "1798.105", "art. 21"/"Article 21", "30 days"/"thirty", "delete-account"); minimization absence assertions (aliases never appear; non-preferred fields absent); registry `get_workflow` returns each slug.
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** four modules + `__init__` imports.
-- [ ] **Step 4: Run — PASS** (all workflow tests).
-- [ ] **Step 5: Commit** `feat(m6): broker email workflows — 192.com, Whitepages, Bangladesh Whitepages, Amar Porichoy`.
+- [x] **Step 1: Write failing tests** — per broker: subject exact; citation markers present (e.g. "1798.105", "art. 21"/"Article 21", "30 days"/"thirty", "delete-account"); minimization absence assertions (aliases never appear; non-preferred fields absent); registry `get_workflow` returns each slug.
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** four modules + `__init__` imports.
+- [x] **Step 4: Run — PASS** (all workflow tests).
+- [x] **Step 5: Commit** `feat(m6): broker email workflows — 192.com, Whitepages, Bangladesh Whitepages, Amar Porichoy`.
 
 ---
 
