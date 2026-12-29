@@ -19,6 +19,7 @@ from core.models import SubmissionAttempt
 
 from ..base import DisclosurePlan, ErrorClass, SubmissionResult, SubmissionAdapter
 from ..registry import register
+from ..workflows import get_workflow
 
 
 class EmailSubmissionAdapter(SubmissionAdapter):
@@ -32,6 +33,23 @@ class EmailSubmissionAdapter(SubmissionAdapter):
         # broker must expose an email channel
         if not self._recipient(req.broker):
             errors.append(f"broker {req.broker.slug} has no email channel")
+        # M6: broker workflow required-field gate. When a workflow exists
+        # for this broker, every field it requires must be in the approved
+        # plan AND non-empty in the payload — otherwise the letter cannot
+        # identify the data subject and must not be sent.
+        workflow = get_workflow(req.broker.slug)
+        if workflow is not None:
+            payload = req.profile.get_payload()
+            unavailable = [
+                field
+                for field in workflow.required_fields
+                if field not in plan.fields or not payload.get(field)
+            ]
+            if unavailable:
+                errors.append(
+                    f"broker {req.broker.slug} workflow requires unavailable "
+                    f"fields: {', '.join(unavailable)}"
+                )
         return errors
 
     @staticmethod
@@ -49,6 +67,29 @@ class EmailSubmissionAdapter(SubmissionAdapter):
         req = RemovalRequest.objects.select_related(
             "profile", "broker", "jurisdiction"
         ).get(pk=req.pk)
+
+        # M6 replay short-circuit (owner §3/§5 "never silently resend"): if
+        # this request was already delivered (a SENT attempt exists), return
+        # the prior outcome without sending again. Failed/prepared attempts
+        # do NOT short-circuit — a transient-failure retry must still be able
+        # to send, so "at most one delivered message per attempt sequence"
+        # holds. A SENT attempt implies the request was already approved and
+        # delivered, so returning the prior outcome discloses nothing new.
+        prior_sent = (
+            SubmissionAttempt.objects.filter(
+                removal_request=req, state="sent"
+            )
+            .order_by("id")
+            .first()
+        )
+        if prior_sent is not None:
+            return SubmissionResult(
+                ok=True,
+                error_class=None,
+                delivery_ref=prior_sent.delivery_ref or None,
+                evidence={"idempotency_replay": True},
+                retryable=False,
+            )
 
         with transaction.atomic():
             errors = self.validate(req, plan)
@@ -111,12 +152,25 @@ class EmailSubmissionAdapter(SubmissionAdapter):
                 )
 
             try:
-                subject, body = build_deletion_email(
-                    profile_payload=payload,
-                    broker_name=req.broker.name,
-                    jurisdiction=req.jurisdiction,
-                    disclose_fields=disclose,
-                )
+                # M6: consult the broker workflow when one exists (it builds
+                # a minimized, broker-specific letter); otherwise the generic
+                # M3/M5 letter. Evidence/attempt/transition logic is
+                # unchanged below.
+                workflow = get_workflow(req.broker.slug)
+                if workflow is not None:
+                    subject, body = workflow.build_request(
+                        profile_payload=payload,
+                        broker=req.broker,
+                        jurisdiction=req.jurisdiction,
+                        disclose_fields=disclose,
+                    )
+                else:
+                    subject, body = build_deletion_email(
+                        profile_payload=payload,
+                        broker_name=req.broker.name,
+                        jurisdiction=req.jurisdiction,
+                        disclose_fields=disclose,
+                    )
                 subject = f"[UVR-{req.reply_token}] {subject}"
                 email = EmailMessage(
                     subject=subject,
@@ -167,12 +221,20 @@ class EmailSubmissionAdapter(SubmissionAdapter):
 
         if isinstance(exc, smtplib.SMTPRecipientsRefused):
             return ErrorClass.PERMANENT, False
-        if isinstance(exc, (smtplib.SMTPServerBusy, socket.timeout)):
+        # M6 bug fix: this tuple previously referenced
+        # ``smtplib.SMTPServerBusy``, which does not exist in the smtplib
+        # module. Evaluating it raised AttributeError, so ANY send exception
+        # that was not SMTPRecipientsRefused crashed classification instead
+        # of being classified (no test exercised the error path before, so
+        # the bug stayed latent). Transient now means an unambiguous "not
+        # delivered" network condition: a socket timeout or a connection
+        # failure. An unexpected server disconnect (SMTPServerDisconnected)
+        # is NOT assumed transient — delivery is uncertain, so it falls
+        # through to AMBIGUOUS and is never auto-retried (owner §3/§5).
+        if isinstance(exc, (socket.timeout, smtplib.SMTPConnectError)):
             return ErrorClass.TRANSIENT, True
-        if isinstance(exc, smtplib.SMTPConnectError):
-            return ErrorClass.TRANSIENT, True
-        # Any other delivery outcome (auth failure, data error, unknown):
-        # do not blindly retry — surface as ambiguous.
+        # Any other delivery outcome (auth failure, data error, server
+        # disconnect, unknown): do not blindly retry — surface as ambiguous.
         return ErrorClass.AMBIGUOUS, False
 
 
