@@ -103,11 +103,11 @@
 - Consumes: Task 3 base, Task 2 helpers.
 - Produces: `SerasaExperianWorkflow` registered for slug `serasa-experian`; `language="pt-br"`; `request_kind="lgpd_erasure"`; `required_fields=("legal_name",)`; `preferred_fields=("date_of_birth", "addresses", "emails", "phones")`; `subject_override="Solicitação de eliminação de dados pessoais (LGPD, art. 18) — {broker_name}"`; overrides `build_request` with a full PT-BR letter: cites LGPD Lei nº 13.709/2018 art. 18 (incisos IV–VI), identifies the data subject via `format_disclosure_block(..., labels=PT_LABELS)`, requests written confirmation, notes retention exceptions (art. 16) are acknowledged; `expected_period="Web LGPD form: até 5 dias úteis (official help article); LGPD art. 19: 15 days for confirmation/access; DPO email route: 'prazo razoável' per policy (researched 2026-12-29)"`; `limitations` records the CPF-matching gap + web-route selfie/ID wall (manual-only, never transmitted); `evidence_sources` = official policy + help URLs accessed 2026-12-29.
 
-- [ ] **Step 1: Write failing tests** — PT-BR markers present ("eliminação", "LGPD", "art. 18", "encarregado"); subject override exact; minimization: body contains legal_name but NOT aliases/DOB-when-not-preferred... (DOB IS preferred — assert aliases excluded, and when payload lacks emails/phones/addresses the letter omits those blocks); required-field gate data present for validate (Task 6 consumes).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** the module + register.
-- [ ] **Step 4: Run — PASS.**
-- [ ] **Step 5: Commit** `feat(m6): Serasa Experian LGPD email workflow (pt-BR)`.
+- [x] **Step 1: Write failing tests** — PT-BR markers present ("eliminação", "LGPD", "art. 18", "encarregado"); subject override exact; minimization: body contains legal_name but NOT aliases/DOB-when-not-preferred... (DOB IS preferred — assert aliases excluded, and when payload lacks emails/phones/addresses the letter omits those blocks); required-field gate data present for validate (Task 6 consumes).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** the module + register.
+- [x] **Step 4: Run — PASS.**
+- [x] **Step 5: Commit** `feat(m6): Serasa Experian LGPD email workflow (pt-BR)`.
 
 ---
 
