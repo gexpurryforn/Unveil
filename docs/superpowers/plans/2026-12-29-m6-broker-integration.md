@@ -197,10 +197,10 @@
 
 ### Task 10: Full verification + adversarial review + fixes
 
-- [ ] **Step 1:** Battery: full `core.tests`; `manage.py check`; `makemigrations --check --dry-run` (expect none — no model changes); `import_seed` ×2; `git diff main...HEAD -- requirements.txt` empty.
-- [ ] **Step 2:** Dispatch fresh-context adversarial subagent (general) with: the diff range, this plan, the research brief, the owner's §5/§7 lists (accidental disclosure, duplicate requests, authorization bypass, wrong broker assumptions, false removal claims, unsafe retries, cross-user exposure, stale research claims). Read-only review.
-- [ ] **Step 3:** Re-grade findings; fix Critical/Important in ONE pass, each RED→GREEN; ledger Minors honestly.
-- [ ] **Step 4:** Re-run battery green; commit fixes `fix(m6): adversarial-review fixes ...`.
+- [x] **Step 1:** Battery: full `core.tests`; `manage.py check`; `makemigrations --check --dry-run` (expect none — no model changes); `import_seed` ×2; `git diff main...HEAD -- requirements.txt` empty.
+- [x] **Step 2:** Dispatch fresh-context adversarial subagent (general) with: the diff range, this plan, the research brief, the owner's §5/§7 lists (accidental disclosure, duplicate requests, authorization bypass, wrong broker assumptions, false removal claims, unsafe retries, cross-user exposure, stale research claims). Read-only review.
+- [x] **Step 3:** Re-grade findings; fix Critical/Important in ONE pass, each RED→GREEN; ledger Minors honestly.
+- [x] **Step 4:** Re-run battery green; commit fixes `fix(m6): adversarial-review fixes ...`.
 
 ---
 
