@@ -482,7 +482,17 @@ class RemovalRequestRateLimitTests(TestCase):
         self.jurisdiction = Jurisdiction.objects.create(
             code="US", name="United States", law_name="CCPA", deadline_days=45
         )
-        self.broker = Broker.objects.create(slug="rl-broker", name="RL Broker (fictional)")
+        # M6: the create view now requires an email-channel request to have a
+        # broker that documents an email channel (or privacy_email). This test
+        # exercises the CREATE rate limit, so its fixture broker documents an
+        # email channel; the rate-limit assertions below are unchanged.
+        self.broker = Broker.objects.create(
+            slug="rl-broker",
+            name="RL Broker (fictional)",
+            submission_channels=[
+                {"channel": "email", "value": "privacy@example.invalid", "basis": "sourced"}
+            ],
+        )
         self.profile = IdentityProfile.objects.create(owner=self.user, label="Mine")
         self.client.force_login(self.user)
 

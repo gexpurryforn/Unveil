@@ -10,6 +10,9 @@
 
     <form method="post">
       {% csrf_token %}
+      {% if error %}
+      <div class="alert alert-error mb-4">{{ error }}</div>
+      {% endif %}
       <div class="form-group">
         <label for="id_profile" class="form-label">Identity profile</label>
         <select name="profile" id="id_profile" class="form-input" required>
@@ -40,7 +43,18 @@
           <input type="radio" name="channel" value="email" checked style="width: auto; display: inline-block;">
           <span class="text-sm text-muted">Email</span>
         </div>
-        <p class="form-hint">Only email removal is available in this release.</p>
+        <div style="display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+          <input type="radio" name="channel" value="manual" style="width: auto; display: inline-block;">
+          <span class="text-sm text-muted">Guided manual</span>
+        </div>
+        <p class="form-hint">
+          Email: Unveil sends the removal letter for you. Guided manual:
+          Unveil prepares the disclosure package and your broker&rsquo;s
+          documented procedure; you complete the submission at the broker,
+          then confirm here. Use guided manual for brokers behind CAPTCHA,
+          phone verification, or login walls &mdash; Unveil never bypasses
+          those controls.
+        </p>
       </div>
       <div class="mt-6">
         <button type="submit" class="btn btn-primary">Create draft request</button>
