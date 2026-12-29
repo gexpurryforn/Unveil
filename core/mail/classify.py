@@ -10,7 +10,26 @@ BROKER_CLAIMS_REMOVED only.
 import re
 
 _EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+# Candidate span for phone-like digit sequences: an optional "+", a digit,
+# then 4+ separator/digit characters, then a digit (minimum span length 6).
+# Spans are only redacted when they carry >= _PHONE_MIN_DIGITS digits, so
+# short reference numbers ("order 12345", "code 4321") survive while real
+# phone numbers do not. Over-redaction of long digit runs is deliberate
+# (privacy-first; spec §9 "Snippet redaction").
+PHONE_RE = re.compile(r"\+?\d[\d\.\-\s()]{4,}\d")
+_PHONE_MIN_DIGITS = 7
 _SNIPPET_LIMIT = 500
+
+
+def _redact_phones(text: str) -> str:
+    """Redact phone-like digit spans (>= 7 digits) from a snippet."""
+
+    def _sub(match):
+        span = match.group(0)
+        digits = sum(1 for ch in span if ch.isdigit())
+        return "[redacted]" if digits >= _PHONE_MIN_DIGITS else span
+
+    return PHONE_RE.sub(_sub, text)
 
 
 def _text_body(message):
@@ -36,7 +55,8 @@ def _text_body(message):
 
 def _snippet(body):
     snippet = re.sub(r"\s+", " ", body or "").strip()[:_SNIPPET_LIMIT]
-    return _EMAIL_RE.sub("[redacted]", snippet)
+    snippet = _EMAIL_RE.sub("[redacted]", snippet)
+    return _redact_phones(snippet)
 
 
 def _header(message, name):

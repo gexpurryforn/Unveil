@@ -1,5 +1,6 @@
-"""Tests for the email classifier (M5)."""
+"""Tests for the email classifier (M5, extended M8)."""
 
+import re
 from email.message import EmailMessage
 from django.test import TestCase
 
@@ -88,3 +89,35 @@ class ClassifyTests(TestCase):
         msg = _make_message("Hello", "x" * 1000)
         c, conf, snip = classify(msg)
         self.assertEqual(len(snip), 500)
+
+    # --- M8: phone-like redaction (spec §9 "Snippet redaction") ---
+
+    def test_snippet_redacts_phone_like_sequences(self):
+        cases = [
+            "Please call +1 (555) 123-4567 tomorrow.",
+            "Reach me at 555.123.4567 anytime.",
+            "Dial 5551234567 now.",
+        ]
+        for body in cases:
+            msg = _make_message("Hello", body)
+            _, _, snip = classify(msg)
+            self.assertIn("[redacted]", snip, body)
+            self.assertNotIn("4567", snip, body)
+            self.assertIsNone(re.search(r"\d{7,}", snip), body)
+
+    def test_snippet_keeps_short_numbers(self):
+        for body in ("Your order 12345 shipped.", "2FA code 4321 expires."):
+            msg = _make_message("Hello", body)
+            _, _, snip = classify(msg)
+            self.assertIn("12345" if "order" in body else "4321", snip)
+            self.assertNotIn("[redacted]", snip)
+
+    def test_snippet_redacts_email_and_phone_together(self):
+        msg = _make_message(
+            "Hello",
+            "Email user@example.invalid or call 5551234567 for details.",
+        )
+        _, _, snip = classify(msg)
+        self.assertNotIn("user@example.invalid", snip)
+        self.assertNotIn("5551234567", snip)
+        self.assertEqual(snip.count("[redacted]"), 2)

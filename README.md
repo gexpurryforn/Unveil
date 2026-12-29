@@ -5,14 +5,41 @@ your information is exposed, submit broker opt-out/deletion requests,
 track them against legal deadlines, verify removals, and catch
 reappearances. Self-hostable; no subscriptions, no paywalled privacy.
 
-**Status: public pre-release `0.1.0a1` (M1 foundation).** For evaluation
-and self-host testing only. The data model, encrypted vault, registry,
-request lifecycle, and dashboard exist with a passing test suite.
-Real broker sending (email loop M3, discovery M4, web forms M5) is not
-implemented yet — see `docs/roadmap.md`. **Not production security
-ready; no security audit has been performed.** Read the limitations in
+**Status: public pre-release `0.1.0a1`.** For evaluation and self-host
+testing only. The encrypted vault, registry, request lifecycle,
+discovery, tick-loop scheduler, rate limiting, and mailbox integration
+exist with a passing test suite. Live broker submissions and live
+mailbox/OAuth connections are **not live-verified** (synthetic testing
+only; live testing requires your own authorization) — see
+`docs/roadmap.md`. **Not production security ready; no security audit
+has been performed.** Read the limitations in
 `docs/security/threat-model.md` before exposing any instance; do not
 enter real identity documents.
+
+## Mailbox integration (M8)
+
+Connect a mailbox so Unveil can check broker replies and track removal
+progress — under `/mailbox/`:
+
+- **Providers:** Gmail (OAuth2 or app password), Outlook (OAuth2 only —
+  Microsoft rejects passwords over IMAP), generic IMAP (app password,
+  TLS required).
+- **Privacy by construction:** forward-only (mail already in the inbox
+  when you connect is never processed); read-only (never changes flags
+  or moves mail); header-first (message bodies are downloaded only for
+  mail that replies to *your* removal requests); unlinkable mail is
+  dropped, never stored; stored snippets are redacted (emails and
+  phone-like numbers scrubbed), ≤500 chars; no attachments.
+- **Credentials:** stored encrypted (AES-256-GCM, bound to your account
+  and connection); disconnect erases them. For Google, disconnect also
+  attempts provider-side revocation (best effort). Microsoft exposes no
+  app-callable revocation for personal accounts — to remove the grant
+  itself, use account.live.com/consent/Manage.
+- **Honesty:** OAuth2 and app-password paths are implemented and
+  synthetically tested, not live-verified. Gmail OAuth requires a
+  per-deployment Google client ID (`UNVEIL_OAUTH_GOOGLE_CLIENT_ID` /
+  `_SECRET` in `.env`); Outlook likewise (`UNVEIL_OAUTH_MICROSOFT_*`).
+  Details: `docs/research/m8-imap-research.md`.
 
 ## Quickstart (local, SQLite)
 

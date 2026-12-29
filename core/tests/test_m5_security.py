@@ -172,14 +172,16 @@ class SecurityTests(TestCase):
             "info_requested", "delivery_failure", "ambiguous",
         ):
             self.assertNotEqual(classification, "verified_removed")
-        # The mapping table has no path to VERIFIED_REMOVED.
-        from core.jobs import _classification_to_state
+        # The mapping table has no path to VERIFIED_REMOVED. (M8: the map
+        # moved from core.jobs._classification_to_state to
+        # core.mail.pipeline.TRANSITION_MAP; assertion unchanged.)
+        from core.mail.pipeline import TRANSITION_MAP
         states = {
-            _classification_to_state(c) for c in (
+            TRANSITION_MAP.get(c) for c in (
                 "auto_ack", "rejected", "removal_confirmed",
                 "identity_verification_required", "info_requested",
                 "processing", "delivery_failure", "ambiguous",
-            ) if _classification_to_state(c) is not None
+            ) if TRANSITION_MAP.get(c) is not None
         }
         self.assertNotIn("VERIFIED_REMOVED", states)
 

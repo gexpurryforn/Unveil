@@ -56,15 +56,31 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Slow-request observability wraps everything so timing includes the
+    # full request lifecycle. It only logs; it never blocks a view.
+    "core.middleware.SlowRequestLogMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # Global per-IP rate limit + request-size enforcement. Placed before
+    # CSRF so flood traffic is rejected before heavier processing. Per-user
+    # endpoint limits live at the view layer (they need request.user).
+    "core.middleware.RateLimitMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
+
+# Trust X-Forwarded-For only when explicitly enabled AND running behind a
+# reverse proxy that overwrites client-supplied XFF headers. Default off so
+# a direct deployment cannot have its rate-limit identity spoofed.
+USE_X_FORWARDED_FOR = os.environ.get("UNVEIL_USE_X_FORWARDED_FOR", "0") == "1"
+
+# Test runner resets in-memory rate-limit state between tests so counters
+# never leak across the session (shared test-client IP, repeated pks).
+TEST_RUNNER = "unveil.test_runner.UnveilTestRunner"
 
 ROOT_URLCONF = "unveil.urls"
 
@@ -146,3 +162,58 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 # the breach adapter skips gracefully when unset. Never send raw email to
 # HIBP — only the first 6 hex chars of the SHA-1 hash (k-anonymity).
 UNVEIL_HIBP_API_KEY = os.environ.get("UNVEIL_HIBP_API_KEY", "")
+
+# ---------------------------------------------------------------------------
+# Rate limiting & abuse prevention (see docs/security/rate-limiting-threat-model.md)
+#
+# All limits are read from the environment by core/rate_limit.py at request
+# time, so self-hosters configure them without touching source code. Values
+# below are the built-in defaults; unset means "use the default".
+#
+#   UNVEIL_RATE_LIMIT_SIGNUP_PER_HOUR          (default 5)   signups / IP / hour
+#   UNVEIL_RATE_LIMIT_LOGIN_PER_HOUR           (default 20)  login attempts / IP / hour
+#   UNVEIL_RATE_LIMIT_LOGIN_ACCOUNT_PER_HOUR   (default 10)  FAILED logins / account / hour
+#   UNVEIL_RATE_LIMIT_PASSWORD_RESET_PER_HOUR  (default 3)   resets / IP / hour
+#   UNVEIL_RATE_LIMIT_SCAN_PER_HOUR            (default 10)  discovery scans / user / hour
+#   UNVEIL_RATE_LIMIT_REMOVAL_REQUEST_PER_HOUR (default 10)  removal requests / user / hour
+#   UNVEIL_RATE_LIMIT_SUBMISSION_PER_HOUR      (default 20)  approvals+confirms / user / hour
+#   UNVEIL_RATE_LIMIT_GLOBAL_PER_MINUTE        (default 200) all requests / IP / minute
+#   UNVEIL_MAX_REQUEST_SIZE                    (default 1048576)  request body bytes
+#   UNVEIL_MAX_PENDING_JOBS                    (default 100)      pending jobs / user
+#   UNVEIL_SLOW_REQUEST_SECONDS                (default 10)       log threshold
+#   UNVEIL_USE_X_FORWARDED_FOR                 (default 0)        trust XFF header
+#
+# No paid infrastructure, Redis, or third-party API is required. The default
+# in-memory limiter is sufficient for a single instance; a shared backend can
+# be plugged in later by replacing core.rate_limit.get_rate_limiter().
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Mailbox integration (M8 — see docs/research/m8-imap-research.md and
+# docs/superpowers/specs/2026-12-28-imap-mailbox-integration-design.md)
+#
+# All optional. Read from the environment at request/poll time.
+#
+#   UNVEIL_OAUTH_GOOGLE_CLIENT_ID / _SECRET       enable Gmail OAuth2
+#                                                 connections (hidden in UI
+#                                                 when unset)
+#   UNVEIL_OAUTH_MICROSOFT_CLIENT_ID / _SECRET    enable Outlook OAuth2
+#                                                 connections (Outlook has
+#                                                 NO app-password path:
+#                                                 Microsoft requires OAuth2
+#                                                 for IMAP since 2024-09-16)
+#   UNVEIL_MAIL_POLL_INTERVAL_MINUTES (default 15)  per-connection reschedule
+#   UNVEIL_IMAP_TIMEOUT_SECONDS     (default 30)   socket timeout for polls
+#   UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR (default 10)
+#
+# Registering the OAuth clients: create OAuth client IDs in the Google
+# Cloud / Microsoft Entra portals with redirect URI
+# <public-base>/mailbox/oauth/<provider>/callback/ — see the design doc.
+# OAuth tokens and app passwords are stored encrypted (AES-256-GCM,
+# AAD-bound per user+connection); key rotation behaves like profile
+# ciphertext rotation (not implemented project-wide yet).
+#
+# Honesty label: OAuth2 + app-password paths are implemented and
+# synthetically tested, NOT live-verified (live testing requires a
+# dedicated test mailbox + owner authorization).
+# ---------------------------------------------------------------------------

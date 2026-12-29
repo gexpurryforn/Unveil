@@ -1,0 +1,540 @@
+"""Rate limiting and abuse prevention for Unveil.
+
+Provides configurable rate limiting for anonymous and authenticated endpoints,
+resource protection, and job scheduling limits. All limits are configurable
+via environment variables with sensible defaults.
+
+Privacy: Rate limit state is ephemeral (in-memory with TTL), contains no
+sensitive identity data, and does not persist IP addresses beyond the window.
+IP addresses are hashed before being used as rate limit keys.
+
+Architecture: Single-instance deployments use the in-memory RateLimiter.
+For multi-instance deployments, a shared backend (e.g., Redis) can be
+plugged in by replacing get_rate_limiter() — the interface is defined by
+RateLimiter.is_limited().
+"""
+
+import hashlib
+import os
+import threading
+import time
+from collections import defaultdict
+from dataclasses import dataclass
+from functools import wraps
+from typing import Optional
+
+from django.conf import settings
+from django.http import JsonResponse
+
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+
+def _env_int(name: str, default: int) -> int:
+    """Read an integer from environment with a default fallback."""
+    raw = os.environ.get(name, "")
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class RateLimitConfig:
+    """Configuration for a rate limit tier."""
+
+    max_requests: int
+    window_seconds: int
+    key_prefix: str
+    block_message: str = "Rate limit exceeded. Please try again later."
+
+
+@dataclass(frozen=True)
+class RateLimitResult:
+    """Result of a rate limit check."""
+
+    allowed: bool
+    remaining: int
+    reset_at: float
+    limit: int
+
+
+# ---------------------------------------------------------------------------
+# Rate limiter core
+# ---------------------------------------------------------------------------
+
+
+class RateLimiter:
+    """In-memory rate limiter with sliding window algorithm.
+
+    Thread-safe for single-instance deployments. The clock is injectable
+    for deterministic testing.
+
+    For multi-instance deployments, replace get_rate_limiter() with a
+    shared-backend implementation (Redis, etc.). The contract is:
+    is_limited(key, max_requests, window_seconds) -> RateLimitResult.
+    """
+
+    # Maximum number of distinct keys to track before forcing cleanup.
+    # Prevents unbounded memory growth from IP rotation attacks.
+    MAX_TRACKED_KEYS = 10_000
+
+    def __init__(self, clock=None):
+        self._lock = threading.Lock()
+        self._requests = defaultdict(list)  # key -> [timestamps]
+        self._clock = clock or time.time
+
+    def is_limited(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult:
+        """Check if a key has exceeded its rate limit.
+
+        Uses sliding window algorithm: tracks timestamps of recent requests
+        and counts only those within the window. Records the request if
+        allowed.
+        """
+        now = self._clock()
+        window_start = now - window_seconds
+
+        with self._lock:
+            # Bound memory under an IP-rotation attack: if we're tracking too
+            # many distinct keys, drop the least-recently-used half. Actively
+            # used keys have recent timestamps and sort last, so they survive.
+            if len(self._requests) >= self.MAX_TRACKED_KEYS:
+                self._evict_lru()
+
+            # Clean old entries and count recent ones
+            timestamps = self._requests[key]
+            timestamps[:] = [t for t in timestamps if t > window_start]
+
+            current_count = len(timestamps)
+
+            if current_count >= max_requests:
+                # Rate limit exceeded
+                oldest_in_window = timestamps[0] if timestamps else now
+                reset_at = oldest_in_window + window_seconds
+                return RateLimitResult(
+                    allowed=False,
+                    remaining=0,
+                    reset_at=reset_at,
+                    limit=max_requests,
+                )
+
+            # Allow and record this request
+            timestamps.append(now)
+            remaining = max_requests - current_count - 1
+            reset_at = now + window_seconds
+
+            return RateLimitResult(
+                allowed=True,
+                remaining=remaining,
+                reset_at=reset_at,
+                limit=max_requests,
+            )
+
+    def _evict_lru(self) -> None:
+        """Drop the least-recently-used half of tracked keys.
+
+        Must be called under lock. Binds memory when distinct-key count hits
+        MAX_TRACKED_KEYS (e.g., an attacker rotating source IPs). Keys are
+        ordered by their most recent activity; the oldest half is removed.
+        Keys with no timestamps (already-empty windows) are removed first.
+        """
+        if not self._requests:
+            return
+
+        def last_activity(key):
+            timestamps = self._requests[key]
+            return timestamps[-1] if timestamps else 0.0
+
+        keys_by_age = sorted(self._requests.keys(), key=last_activity)
+        to_remove = max(1, len(keys_by_age) // 2)
+        for key in keys_by_age[:to_remove]:
+            del self._requests[key]
+
+    def record(self, key: str, when: Optional[float] = None) -> None:
+        """Record a single event against a key without checking the limit.
+
+        Used for failure-based counting (e.g., failed login attempts):
+        the event is recorded, and a later is_exceeded() check decides
+        whether the key is blocked.
+        """
+        now = when if when is not None else self._clock()
+        with self._lock:
+            self._requests[key].append(now)
+
+    def is_exceeded(self, key: str, max_requests: int, window_seconds: int) -> bool:
+        """Return True if the key is at/over the limit. Does NOT record.
+
+        Unlike is_limited(), this is a pure check: allowed callers stay
+        allowed until failures are recorded through record().
+        """
+        now = self._clock()
+        window_start = now - window_seconds
+        with self._lock:
+            timestamps = self._requests.get(key, [])
+            recent = [t for t in timestamps if t > window_start]
+            return len(recent) >= max_requests
+
+    def reset(self, key: str) -> None:
+        """Reset the rate limit for a key."""
+        with self._lock:
+            self._requests.pop(key, None)
+
+    def cleanup(self, max_age_seconds: int = 3600) -> None:
+        """Remove old entries to prevent memory leaks.
+
+        Should be called periodically (e.g., via management command).
+        """
+        cutoff = self._clock() - max_age_seconds
+        with self._lock:
+            for key in list(self._requests.keys()):
+                timestamps = self._requests[key]
+                timestamps[:] = [t for t in timestamps if t > cutoff]
+                if not timestamps:
+                    del self._requests[key]
+
+    def peek(self, key: str, window_seconds: int) -> Optional[int]:
+        """Return current request count for a key without recording.
+
+        Useful for testing and monitoring. Returns None if key not tracked.
+        """
+        now = self._clock()
+        window_start = now - window_seconds
+        with self._lock:
+            timestamps = self._requests.get(key)
+            if timestamps is None:
+                return None
+            return len([t for t in timestamps if t > window_start])
+
+
+# ---------------------------------------------------------------------------
+# Global limiter (injectable for tests)
+# ---------------------------------------------------------------------------
+
+_rate_limiter = RateLimiter()
+
+
+def get_rate_limiter() -> RateLimiter:
+    """Get the global rate limiter instance."""
+    return _rate_limiter
+
+
+def set_rate_limiter(limiter: RateLimiter) -> None:
+    """Replace the global rate limiter (for testing or custom backends)."""
+    global _rate_limiter
+    _rate_limiter = limiter
+
+
+# ---------------------------------------------------------------------------
+# Client IP extraction
+# ---------------------------------------------------------------------------
+
+
+def get_client_ip(request) -> str:
+    """Extract client IP from request, handling proxies safely.
+
+    Respects X-Forwarded-For only when USE_X_FORWARDED_FOR is True in
+    settings. This prevents IP spoofing via forged headers when running
+    directly (no trusted proxy).
+
+    When behind a trusted reverse proxy, set USE_X_FORWARDED_FOR = True
+    and configure the proxy to strip/overwrite client-supplied XFF headers.
+    """
+    if getattr(settings, "USE_X_FORWARDED_FOR", False):
+        xff = request.META.get("HTTP_X_FORWARDED_FOR", "")
+        if xff:
+            # Take the first IP in the chain (original client).
+            # The proxy should have validated/overwritten subsequent entries.
+            ip = xff.split(",")[0].strip()
+            if ip:
+                return ip
+
+    # Fall back to REMOTE_ADDR (the actual TCP connection peer)
+    return request.META.get("REMOTE_ADDR", "unknown")
+
+
+def _hash_ip(ip: str) -> str:
+    """Hash an IP address for use as a rate limit key.
+
+    Prevents raw IP addresses from persisting in rate limit state.
+    Truncated to 16 hex chars (64 bits) — sufficient uniqueness for
+    rate limiting without storing the full address.
+    """
+    return hashlib.sha256(ip.encode()).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------------------
+# Rate limit checking
+# ---------------------------------------------------------------------------
+
+
+def check_rate_limit(
+    request,
+    config: RateLimitConfig,
+    user_id: Optional[int] = None,
+) -> RateLimitResult:
+    """Check rate limit for a request.
+
+    Args:
+        request: The HTTP request
+        config: Rate limit configuration
+        user_id: Optional user ID (for authenticated per-user limits).
+                 When provided, the limit is per-user rather than per-IP,
+                 so shared networks (NAT, corporate proxies, IPv6 /64s)
+                 don't cause false positives.
+
+    Returns:
+        RateLimitResult indicating whether the request is allowed
+    """
+    if user_id:
+        # Authenticated: per-user limit (not IP-based)
+        key = f"{config.key_prefix}:user:{user_id}"
+    else:
+        # Anonymous: per-IP limit (hashed)
+        ip = get_client_ip(request)
+        key = f"{config.key_prefix}:ip:{_hash_ip(ip)}"
+
+    limiter = get_rate_limiter()
+    return limiter.is_limited(key, config.max_requests, config.window_seconds)
+
+
+# ---------------------------------------------------------------------------
+# Predefined rate limit configurations
+# ---------------------------------------------------------------------------
+# All values are overridable via environment variables. See settings.py
+# for the full list of UNVEIL_RATE_LIMIT_* variables.
+
+
+def get_signup_limit() -> RateLimitConfig:
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_SIGNUP_PER_HOUR", 5),
+        window_seconds=3600,
+        key_prefix="rl:signup",
+        block_message="Too many signup attempts. Please try again later.",
+    )
+
+
+def get_login_limit() -> RateLimitConfig:
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_LOGIN_PER_HOUR", 20),
+        window_seconds=3600,
+        key_prefix="rl:login",
+        block_message="Too many login attempts. Please try again later.",
+    )
+
+
+def get_login_account_limit() -> RateLimitConfig:
+    """Per-account login attempt limit (prevents targeted brute force)."""
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_LOGIN_ACCOUNT_PER_HOUR", 10),
+        window_seconds=3600,
+        key_prefix="rl:login_acct",
+        block_message="Too many login attempts for this account.",
+    )
+
+
+def get_password_reset_limit() -> RateLimitConfig:
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_PASSWORD_RESET_PER_HOUR", 3),
+        window_seconds=3600,
+        key_prefix="rl:password_reset",
+        block_message="Too many password reset requests. Please try again later.",
+    )
+
+
+def get_scan_limit() -> RateLimitConfig:
+    """Per-user discovery scan rate limit."""
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_SCAN_PER_HOUR", 10),
+        window_seconds=3600,
+        key_prefix="rl:scan",
+        block_message="Too many discovery scans. Please try again later.",
+    )
+
+
+def get_removal_request_limit() -> RateLimitConfig:
+    """Per-user removal request creation rate limit."""
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_REMOVAL_REQUEST_PER_HOUR", 10),
+        window_seconds=3600,
+        key_prefix="rl:removal_request",
+        block_message="Too many removal requests. Please try again later.",
+    )
+
+
+def get_submission_limit() -> RateLimitConfig:
+    """Per-user rate limit for submission-triggering actions.
+
+    Covers approval (authorize) and manual-confirmation endpoints: both
+    cause an outbound broker submission (email or web form) to be enqueued
+    or sent. Bounding them per-user stops one account from flooding a
+    broker's opt-out endpoint or the operator's mail server.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_SUBMISSION_PER_HOUR", 20),
+        window_seconds=3600,
+        key_prefix="rl:submission",
+        block_message="Too many submission actions. Please try again later.",
+    )
+
+
+def get_mailbox_connect_limit() -> RateLimitConfig:
+    """Per-user rate limit for mailbox connection attempts (M8).
+
+    Bounds both app-password trial logins and OAuth start redirects:
+    each attempt can open an outbound IMAP/HTTPS session, so one account
+    must not be able to flood its provider or the scheduler.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR", 10),
+        window_seconds=3600,
+        key_prefix="rl:mailbox_connect",
+        block_message="Too many mailbox connection attempts. Please try again later.",
+    )
+
+
+def get_global_api_limit() -> RateLimitConfig:
+    """Global per-IP rate limit for all endpoints."""
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_GLOBAL_PER_MINUTE", 200),
+        window_seconds=60,
+        key_prefix="rl:global",
+        block_message="Rate limit exceeded. Please slow down.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Resource limits
+# ---------------------------------------------------------------------------
+
+
+def get_max_request_size() -> int:
+    """Maximum allowed request body size in bytes."""
+    return _env_int("UNVEIL_MAX_REQUEST_SIZE", 1_048_576)  # 1 MB
+
+
+def get_max_pending_jobs() -> int:
+    """Maximum pending/running jobs per user."""
+    return _env_int("UNVEIL_MAX_PENDING_JOBS", 100)
+
+
+def check_resource_limits(request) -> Optional[str]:
+    """Check resource limits (request size, etc.).
+
+    Returns error message if limits exceeded, None otherwise.
+    """
+    max_size = get_max_request_size()
+
+    # Check Content-Length header (fast path, before reading body)
+    content_length = request.META.get("CONTENT_LENGTH")
+    if content_length:
+        try:
+            size = int(content_length)
+            if size > max_size:
+                return f"Request body too large (max {max_size} bytes)"
+        except (ValueError, TypeError):
+            pass
+
+    # Check actual body size for mutating requests
+    if request.method in ("POST", "PUT", "PATCH"):
+        if hasattr(request, "body") and len(request.body) > max_size:
+            return f"Request body too large (max {max_size} bytes)"
+
+    return None
+
+
+def check_job_limits(user_id: int) -> tuple[bool, Optional[str]]:
+    """Check job scheduling limits for a user.
+
+    Returns (allowed, error_message).
+    """
+    from .models import ScheduledJob
+
+    max_pending = get_max_pending_jobs()
+
+    # The FK is `owner` (nullable: NULL = system job), so the column is
+    # owner_id. Only user-owned jobs count against the per-user cap.
+    pending_count = ScheduledJob.objects.filter(
+        owner_id=user_id,
+        status__in=["pending", "running"],
+    ).count()
+
+    if pending_count >= max_pending:
+        return False, f"Too many pending jobs (max {max_pending})"
+
+    return True, None
+
+
+# ---------------------------------------------------------------------------
+# View decorators
+# ---------------------------------------------------------------------------
+
+
+def _limited_response(config: RateLimitConfig, result: RateLimitResult):
+    """Build a 429 response with Retry-After and rate-limit headers."""
+    retry_after = max(1, int(result.reset_at - time.time()))
+    response = JsonResponse({"error": config.block_message}, status=429)
+    response["Retry-After"] = str(retry_after)
+    response["X-RateLimit-Limit"] = str(result.limit)
+    response["X-RateLimit-Remaining"] = "0"
+    response["X-RateLimit-Reset"] = str(int(result.reset_at))
+    return response
+
+
+def rate_limit_view(get_config, per_user: bool = True, methods: tuple = ("POST",)):
+    """Decorator enforcing a per-endpoint rate limit on a view.
+
+    Args:
+        get_config: zero-arg callable returning a RateLimitConfig (resolved
+            per-request so env/settings overrides apply immediately).
+        per_user: when True and the request is authenticated, the limit is
+            keyed per-user (shared networks don't cause false positives).
+            When False (or unauthenticated), the limit is keyed per-IP.
+        methods: HTTP methods to limit. GET is never limited by default so
+            form pages and health checks stay usable.
+
+    On exceeding the limit the view is replaced by a 429 JSON response with
+    Retry-After. The decorated view's own HTTP-method handling is untouched.
+    """
+
+    def decorator(view_func):
+        @wraps(view_func)
+        def wrapper(request, *args, **kwargs):
+            if methods and request.method not in methods:
+                return view_func(request, *args, **kwargs)
+
+            config = get_config()
+            user = getattr(request, "user", None)
+            user_id = user.pk if (user is not None and user.is_authenticated) else None
+
+            if per_user and user_id:
+                result = check_rate_limit(request, config, user_id=user_id)
+            else:
+                result = check_rate_limit(request, config)
+
+            if not result.allowed:
+                return _limited_response(config, result)
+
+            return view_func(request, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def reset_rate_limit_state() -> None:
+    """Replace the global limiter with a fresh in-memory instance.
+
+    Used by the test runner to isolate rate-limit state between tests so
+    counters from one test never leak into another. Also usable by an
+    operator-facing management command if a manual reset is ever needed.
+    """
+    set_rate_limiter(RateLimiter())
