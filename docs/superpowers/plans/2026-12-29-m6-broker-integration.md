@@ -189,9 +189,9 @@
 
 **Files:** Modify `PROJECT.md`, `docs/roadmap.md`, `CHANGELOG.md`, `README.md`, `docs/security/threat-model.md`; research brief already committed.
 
-- [ ] **Step 1:** Update PROJECT.md (M6 completed-features entry: what was built, what was REMOVED and why, test counts, honest label), roadmap (M6 section status), CHANGELOG (`[Unreleased]` M6 entry — must state: implemented + synthetically tested + verified against official broker documentation; NOT live-verified; fabricated-adapter removal called out), README (capability paragraph: email workflows for 5 brokers, guided manual for walled flows, no CAPTCHA bypass, no live submissions), threat-model rows (M6: no fabricated channels; letter minimization; manual-assist walls; record provenance; evidence hygiene).
-- [ ] **Step 2:** Verify every claim against code/tests (no "live-tested", no "works with Broker X" beyond synthetic).
-- [ ] **Step 3:** Commit `docs(m6): project context, changelog, roadmap, threat model — honest status labels`.
+- [x] **Step 1:** Update PROJECT.md (M6 completed-features entry: what was built, what was REMOVED and why, test counts, honest label), roadmap (M6 section status), CHANGELOG (`[Unreleased]` M6 entry — must state: implemented + synthetically tested + verified against official broker documentation; NOT live-verified; fabricated-adapter removal called out), README (capability paragraph: email workflows for 5 brokers, guided manual for walled flows, no CAPTCHA bypass, no live submissions), threat-model rows (M6: no fabricated channels; letter minimization; manual-assist walls; record provenance; evidence hygiene).
+- [x] **Step 2:** Verify every claim against code/tests (no "live-tested", no "works with Broker X" beyond synthetic).
+- [x] **Step 3:** Commit `docs(m6): project context, changelog, roadmap, threat model — honest status labels`.
 
 ---
 
