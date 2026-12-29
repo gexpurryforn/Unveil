@@ -3,7 +3,7 @@ no invented legal claims, representative authority never assumed."""
 
 from django.test import SimpleTestCase
 
-from core.letters import build_deletion_email
+from core.letters import build_deletion_email, format_disclosure_block
 from core.models import Jurisdiction
 
 PAYLOAD = {
@@ -101,3 +101,106 @@ class DeletionLetterTests(SimpleTestCase):
         )
         self.assertIn("authorized representative", body)
         self.assertIn("Written authorization", body)
+
+
+GOLDEN_SUBJECT = "Personal data deletion request — Example Broker"
+
+GOLDEN_BODY = "\n".join(
+    [
+        "To Example Broker:",
+        "",
+        "I request deletion/erasure of my personal data held by you, "
+        "including sale/sharing of that data.",
+        "This request is made in connection with: GDPR Art. 17.",
+        "Please complete this request within the applicable period "
+        "of 30 days and confirm completion.",
+        "",
+        "Information to identify my records (only what is needed "
+        "to locate them):",
+        "- Full legal name: Synthetic Person",
+        "- Email address(es): synthetic@example.invalid",
+        "",
+        "Please use this information only to process this request, and "
+        "confirm when deletion is complete or explain any exception relied on.",
+        "",
+        "Synthetic Person",
+    ]
+)
+
+
+class LetterHelpersTests(SimpleTestCase):
+    """M6 additive helpers — the default output must stay byte-identical."""
+
+    def test_golden_output_unchanged_without_extra_lines(self):
+        subject, body = build_deletion_email(
+            profile_payload=PAYLOAD,
+            broker_name="Example Broker",
+            jurisdiction=EU,
+            disclose_fields=["legal_name", "emails"],
+        )
+        self.assertEqual(subject, GOLDEN_SUBJECT)
+        self.assertEqual(body, GOLDEN_BODY)
+
+    def test_extra_lines_none_and_empty_are_byte_identical(self):
+        for extra in (None, []):
+            subject, body = build_deletion_email(
+                profile_payload=PAYLOAD,
+                broker_name="Example Broker",
+                jurisdiction=EU,
+                disclose_fields=["legal_name", "emails"],
+                extra_lines=extra,
+            )
+            self.assertEqual(subject, GOLDEN_SUBJECT)
+            self.assertEqual(body, GOLDEN_BODY)
+
+    def test_extra_lines_inserted_between_deadline_block_and_disclosure(self):
+        _, body = build_deletion_email(
+            profile_payload=PAYLOAD,
+            broker_name="Example Broker",
+            jurisdiction=EU,
+            disclose_fields=["legal_name", "emails"],
+            extra_lines=["EXTRA-LINE-ONE", "EXTRA-LINE-TWO"],
+        )
+        self.assertIn("EXTRA-LINE-ONE", body)
+        self.assertIn("EXTRA-LINE-TWO", body)
+        idx_deadline = body.index("confirm completion.")
+        idx_extra = body.index("EXTRA-LINE-ONE")
+        idx_intro = body.index("Information to identify my records")
+        self.assertLess(idx_deadline, idx_extra)
+        self.assertLess(idx_extra, idx_intro)
+        self.assertLess(body.index("EXTRA-LINE-TWO"), idx_intro)
+
+    def test_format_disclosure_block_matches_embedded_lines(self):
+        block = format_disclosure_block(
+            ["legal_name", "emails"], PAYLOAD
+        )
+        self.assertEqual(
+            block,
+            [
+                "- Full legal name: Synthetic Person",
+                "- Email address(es): synthetic@example.invalid",
+            ],
+        )
+        _, body = build_deletion_email(
+            profile_payload=PAYLOAD,
+            broker_name="Example Broker",
+            jurisdiction=EU,
+            disclose_fields=["legal_name", "emails"],
+        )
+        for line in block:
+            self.assertIn(line, body)
+
+    def test_format_disclosure_block_custom_labels(self):
+        block = format_disclosure_block(
+            ["legal_name", "date_of_birth"],
+            PAYLOAD,
+            labels={"legal_name": "Nome completo", "date_of_birth": "Nascimento"},
+        )
+        self.assertEqual(
+            block,
+            ["- Nome completo: Synthetic Person", "- Nascimento: 1990-01-15"],
+        )
+
+    def test_format_disclosure_block_unknown_field_uses_raw_key(self):
+        block = format_disclosure_block(["passport_number"], {"passport_number": "X123"})
+        self.assertEqual(block, ["- passport_number: X123"])

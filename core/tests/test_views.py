@@ -374,6 +374,101 @@ class RemovalRequestTests(TestCase):
         self.assertEqual(req.approved_by, self.user)
 
 
+class RemovalRequestChannelValidationTests(TestCase):
+    """M6 Task 8 — create-view channel validation + guided-manual mapping."""
+
+    def setUp(self):
+        self.user = User.objects.create_user("channel-user", password="x")
+        self.client.force_login(self.user)
+        self.profile = IdentityProfile.objects.create(
+            owner=self.user, label="Main"
+        )
+        self.profile.set_payload({"legal_name": "Synthetic Person"})
+        self.profile.save()
+        self.jurisdiction = Jurisdiction.objects.create(
+            code="EU", name="European Union", law_name="GDPR", deadline_days=30
+        )
+        self.email_broker = Broker.objects.create(
+            slug="email-broker",
+            name="Email Broker (fictional)",
+            submission_channels=[
+                {"channel": "email", "value": "privacy@example.invalid", "basis": "sourced"}
+            ],
+        )
+        self.web_broker = Broker.objects.create(
+            slug="web-form-broker",
+            name="Web Form Broker (fictional)",
+            opt_out_url="https://example.invalid/web-optout",
+            verification_notes="Complete the opt-out form.",
+            submission_channels=[
+                {"channel": "web_form", "value": "https://example.invalid/web-optout", "basis": "sourced"}
+            ],
+        )
+        self.bare_broker = Broker.objects.create(
+            slug="bare-broker",
+            name="Bare Broker (fictional)",
+            submission_channels=[],
+        )
+
+    def _post_create(self, broker, channel):
+        return self.client.post(
+            reverse("removal-request-create"),
+            {
+                "profile": self.profile.pk,
+                "broker": broker.pk,
+                "jurisdiction": self.jurisdiction.pk,
+                "channel": channel,
+            },
+        )
+
+    def test_bogus_channel_rejected(self):
+        # (a) an arbitrary channel string is not stored; an error is shown.
+        response = self._post_create(self.email_broker, "hacked")
+        self.assertEqual(response.status_code, 200)  # re-rendered, not 302
+        self.assertEqual(RemovalRequest.objects.count(), 0)
+        self.assertContains(response, "Choose a valid submission channel")
+
+    def test_email_without_email_channel_rejected(self):
+        # (f) email choice for a broker with no documented email channel.
+        response = self._post_create(self.bare_broker, "email")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(RemovalRequest.objects.count(), 0)
+        self.assertContains(response, "no documented email channel")
+
+    def test_email_rejected_for_privacy_email_only_broker(self):
+        # Adversarial review finding 3: a privacy_email that is a support
+        # contact (no documented email channel) must NOT be offered as an
+        # email removal route — privacy_email is display-only.
+        support_broker = Broker.objects.create(
+            slug="support-only",
+            name="Support Only (fictional)",
+            privacy_email="support@example.invalid",
+            submission_channels=[],
+        )
+        response = self._post_create(support_broker, "email")
+        self.assertEqual(response.status_code, 200)  # re-rendered error
+        self.assertEqual(RemovalRequest.objects.count(), 0)
+        self.assertContains(response, "no documented email channel")
+
+    def test_email_channel_accepted_for_email_broker(self):
+        response = self._post_create(self.email_broker, "email")
+        self.assertEqual(response.status_code, 302)
+        req = RemovalRequest.objects.get(broker=self.email_broker)
+        self.assertEqual(req.channel, "email")
+
+    def test_guided_manual_maps_to_web_form(self):
+        response = self._post_create(self.web_broker, "manual")
+        self.assertEqual(response.status_code, 302)
+        req = RemovalRequest.objects.get(broker=self.web_broker)
+        self.assertEqual(req.channel, "web_form")
+
+    def test_guided_manual_falls_back_to_manual(self):
+        response = self._post_create(self.bare_broker, "manual")
+        self.assertEqual(response.status_code, 302)
+        req = RemovalRequest.objects.get(broker=self.bare_broker)
+        self.assertEqual(req.channel, "manual")
+
+
 class SettingsViewTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("settings-user", password="x")

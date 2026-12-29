@@ -87,7 +87,7 @@
             Approve removal request
           </button>
         </form>
-      {% elif req.state == "APPROVED" and req.channel == "manual" %}
+      {% elif can_confirm %}
         <form method="post" action="{% url 'removal-request-detail' req.pk %}">
           {% csrf_token %}
           <p class="text-sm text-muted mb-4">

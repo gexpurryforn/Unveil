@@ -154,7 +154,14 @@ owner authorization + a dedicated test mailbox. Design:
 `docs/superpowers/specs/2026-12-28-imap-mailbox-integration-design.md`;
 research: `docs/research/m8-imap-research.md`.
 
-Note: the 2026-12-27/28 broker submission-adapter work is labeled M6
-in CHANGELOG/PROJECT.md (branch `m6-broker-integration`, pending
-review/merge); this roadmap's M6 (monitoring & dashboard maturity)
-remains unstarted.
+Note: the broker-integration work on branch `m6-broker-integration` is
+labeled "M6" in CHANGELOG/PROJECT.md (distinct from this roadmap's M6 —
+monitoring & dashboard maturity — which remains unstarted). As of
+2026-12-29 it is implemented as honest, evidence-backed integrations:
+broker-specific email workflows for five brokers with documented email
+channels (Serasa Experian, 192.com, Whitepages, Bangladesh Whitepages,
+Amar Porichoy) plus a real prepared-manual `web_form` degradation for
+CAPTCHA/phone/login-walled brokers; the branch's earlier fabricated
+web-form HTTP adapters were removed before merge. Implemented +
+synthetically tested + verified against official broker documentation
+(`docs/research/m6-broker-procedures.md`); NOT live-verified.

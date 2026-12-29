@@ -102,6 +102,47 @@ All notable changes are documented here. Format follows
   blocked on owner authorization + a dedicated test mailbox. Research:
   `docs/research/m8-imap-research.md`. Full suite: 435 tests passing;
   `manage.py check` clean. Still pre-release; not production ready.
+- M6 real broker integrations: broker-specific **email workflows** for the
+  five seeded brokers whose own documentation documents an email
+  submission channel — Serasa Experian (BR, LGPD art. 18, pt-BR letter),
+  192.com (GB, UK GDPR art. 17/21 objection), Whitepages (US, CCPA
+  §1798.105 deletion + §1798.120 sale/sharing opt-out), Bangladesh
+  Whitepages and Amar Porichoy (BD) — built on M5's proven email adapter
+  (approval re-check at execution, reply-token stamping, idempotency row
+  + replay short-circuit, disclosure minimization). Each workflow
+  (`core/submissions/workflows/`) declares the broker's required/preferred
+  match fields, legal citations, sourced response period, limitations and
+  evidence sources; letters disclose only match fields ∩ approved ∩
+  payload. The `web_form` channel degrades to a real **prepared-manual
+  package** (a `SubmissionAttempt` in `prepared` state carrying the
+  broker's documented opt-out URL + procedure) for CAPTCHA /
+  phone-verification / login-walled brokers — never fabricated HTTP. The
+  creation view validates the channel and offers a "Guided manual"
+  choice; the detail-page confirm gate covers the web_form prepared
+  package (APPROVED→SENT + deadline). Seed records updated with
+  evidence-based email channels (whitepages `privacyrequest@`, 192-com
+  `feedback@`) and dated provenance facts. **Removed before merge:** the
+  integration branch's earlier fabricated web-form HTTP adapters (which
+  POSTed guessed fields to human-facing pages and keyword-grepped
+  responses for success) — research found no broker documents a
+  machine-submittable removal interface, and that approach risked false
+  removal claims, duplicate submissions, and identity data in evidence.
+  All broker letters are **implemented and synthetically tested and
+  verified against official broker documentation
+  (`docs/research/m6-broker-procedures.md`, 2026-12-29); NOT
+  live-verified** — no live broker submission has been made, and live
+  smoke tests remain blocked on owner authorization. Also fixed a latent
+  M5 bug surfaced by the new tests: `_classify_error` referenced
+  `smtplib.SMTPServerBusy` (nonexistent), so any send exception other
+  than recipients-refused crashed classification instead of being
+  classified; SMTP outcomes are now correctly split — a connection
+  failure is transient (safe to retry, never delivered), while a
+  timeout, server disconnect, or any other uncertain outcome is
+  ambiguous and never auto-retried (owner §3/§5: a mid-DATA timeout
+  may already have queued the message, so retrying risks duplicate
+  delivery). Full suite: 545
+  tests passing; `manage.py check` clean. Still pre-release; not
+  production ready.
 
 ### Changed
 

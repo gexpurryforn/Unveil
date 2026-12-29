@@ -8,9 +8,11 @@ transitions, and account deletion.
 """
 
 from django.contrib.auth.models import User
+from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from core.jobs import submission_send_handler
 from core.models import (
     Broker,
     DiscoveryFinding,
@@ -19,6 +21,7 @@ from core.models import (
     Jurisdiction,
     RemovalRequest,
     ScheduledJob,
+    SubmissionAttempt,
 )
 
 
@@ -287,6 +290,169 @@ class RemovalRequestJourneyTests(TestCase):
         ]:
             response = getattr(self.client, method)(reverse(url_name, args=args), {"confirm": "yes"})
             self.assertEqual(response.status_code, 404, url_name)
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class GuidedManualAndChannelJourneyTests(TestCase):
+    """M6 Task 8 — channel choice, guided-manual web_form journey, confirm gate.
+
+    Synthetic identities only; locmem backend so nothing is really sent.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user("guided-user", password="x")
+        self.client.force_login(self.user)
+        self.profile = IdentityProfile.objects.create(
+            owner=self.user, label="Synthetic profile"
+        )
+        self.profile.set_payload(
+            {
+                "legal_name": "Synthetic Person",
+                "emails": ["synthetic@example.invalid"],
+            }
+        )
+        self.profile.save()
+        self.jurisdiction = Jurisdiction.objects.create(
+            code="EU", name="European Union", law_name="GDPR", deadline_days=30
+        )
+        self.web_broker = Broker.objects.create(
+            slug="web-form-broker",
+            name="Web Form Broker (fictional)",
+            opt_out_url="https://example.invalid/web-optout",
+            verification_notes="Complete the opt-out form and confirm here.",
+            submission_channels=[
+                {
+                    "channel": "web_form",
+                    "value": "https://example.invalid/web-optout",
+                    "basis": "sourced",
+                }
+            ],
+        )
+        self.email_broker = Broker.objects.create(
+            slug="email-broker",
+            name="Email Broker (fictional)",
+            submission_channels=[
+                {
+                    "channel": "email",
+                    "value": "privacy@example.invalid",
+                    "basis": "sourced",
+                }
+            ],
+        )
+
+    def _create(self, broker, channel):
+        response = self.client.post(
+            reverse("removal-request-create"),
+            {
+                "profile": self.profile.pk,
+                "broker": broker.pk,
+                "jurisdiction": self.jurisdiction.pk,
+                "channel": channel,
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        return RemovalRequest.objects.get(profile=self.profile, broker=broker)
+
+    def _authorize(self, req):
+        response = self.client.post(
+            reverse("removal-request-authorize", args=[req.pk]),
+            {"confirm": "yes"},
+        )
+        self.assertEqual(response.status_code, 302)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+
+    def _run_send_job(self, req):
+        job = ScheduledJob.objects.get(
+            job_type="submission_send", payload__request_id=req.pk
+        )
+        submission_send_handler(job)
+
+    # (b) M5 email path regression ------------------------------------------
+
+    def test_email_request_sends_via_handler(self):
+        req = self._create(self.email_broker, "email")
+        self.assertEqual(req.state, "DRAFT")
+        self._authorize(req)
+        self._run_send_job(req)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "SENT")
+        self.assertEqual(len(mail.outbox), 1)
+        attempt = SubmissionAttempt.objects.get(removal_request=req)
+        self.assertEqual(attempt.state, "sent")
+
+    # (c) guided-manual web_form journey ------------------------------------
+
+    def test_guided_manual_web_form_journey(self):
+        # "Guided manual" for a web_form broker is stored as web_form.
+        req = self._create(self.web_broker, "manual")
+        self.assertEqual(req.channel, "web_form")
+        self.assertEqual(req.state, "DRAFT")
+
+        self._authorize(req)
+
+        # Handler prepares the package; nothing is sent, request stays APPROVED.
+        self._run_send_job(req)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+        attempt = SubmissionAttempt.objects.get(removal_request=req)
+        self.assertEqual(attempt.state, "prepared")
+        self.assertEqual(attempt.channel, "web_form")
+        self.assertEqual(len(mail.outbox), 0)
+
+        # Detail page shows the broker procedure + the confirm control.
+        detail = self.client.get(
+            reverse("removal-request-detail", args=[req.pk])
+        )
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, self.web_broker.opt_out_url)
+        self.assertContains(detail, "Complete the opt-out form and confirm here.")
+        self.assertContains(detail, "I have submitted this request")
+
+        # Owner confirms → SENT + deadline + attempt confirmed.
+        confirm = self.client.post(
+            reverse("removal-request-detail", args=[req.pk]),
+            {"confirm": "yes"},
+        )
+        self.assertEqual(confirm.status_code, 302)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "SENT")
+        self.assertIsNotNone(req.deadline_at)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.state, "confirmed")
+        self.assertIsNotNone(attempt.confirmed_at)
+
+    # (d) non-owner confirm is isolated -------------------------------------
+
+    def test_non_owner_confirm_is_404(self):
+        req = self._create(self.web_broker, "manual")
+        self._authorize(req)
+        self._run_send_job(req)  # prepared attempt exists
+        other = User.objects.create_user("other-confirm", password="x")
+        self.client.force_login(other)
+        response = self.client.post(
+            reverse("removal-request-detail", args=[req.pk]),
+            {"confirm": "yes"},
+        )
+        self.assertEqual(response.status_code, 404)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")  # unchanged
+
+    # (e) confirm without a prepared attempt is a no-op ---------------------
+
+    def test_confirm_without_prepared_attempt_no_transition(self):
+        req = self._create(self.web_broker, "manual")
+        self._authorize(req)  # APPROVED, but the send job has NOT run
+        self.assertEqual(
+            SubmissionAttempt.objects.filter(removal_request=req).count(), 0
+        )
+        response = self.client.post(
+            reverse("removal-request-detail", args=[req.pk]),
+            {"confirm": "yes"},
+        )
+        self.assertEqual(response.status_code, 302)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")  # no transition
 
 
 class AccountDeletionJourneyTests(TestCase):

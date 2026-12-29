@@ -42,6 +42,8 @@ users (spam removal-request volume); future plugin/form automation.
 | Mailbox over-collection / oracle use (M8) | Forward-only: mail already in the inbox at connect is never processed; header-first: bodies only for linked mail; read-only `EXAMINE`/`BODY.PEEK` (flags never changed, STORE impossible); bounded polls (50 messages, 256 KB per-body cap); mailbox contents are never used for profiling/analytics (no such code path) |
 | OAuth consent-flow abuse (M8) | Authorization-code + PKCE (S256); single-use session state (popped before validation outcomes) ⇒ replay, code-reuse, provider-mismatch, and cross-user callbacks all rejected without an exchange; start route is POST-only (mailbox address never rides in a URL); connect attempts per-user rate-limited |
 | Provider-side revocation over-claiming (M8) | Google: best-effort RFC 7009 revoke on disconnect (documented endpoint; failures never block local deletion). Microsoft: no app-callable revocation exists for personal accounts (research §3) — disconnect is local-only and the UI points at account.live.com/consent/Manage. UI/docs always distinguish local deletion from provider-side revocation |
+| Fabricated broker channels / false removal claims (M6) | No fabricated HTTP channels: research (`docs/research/m6-broker-procedures.md`, 2026-12-29) found no broker documents a machine-submittable removal interface; the integration branch's earlier fabricated web-form HTTP adapters were removed before merge. Email workflows exist only for brokers whose own documentation documents an email channel; the `web_form` channel degrades to an honest prepared-manual package. An accepted submission never establishes VERIFIED_REMOVED (independent re-verification required) |
+| Broker letter disclosure over-reach & evidence hygiene (M6) | Workflow letters minimize disclosure (match fields ∩ approved plan ∩ payload; aliases and non-match fields never sent). Attempt evidence + audit keep only provenance-governed broker-record text (broker_slug/opt_out_url/procedure) — never identity data. Manual-assist walls (CAPTCHA/phone/login/identity documents) are recorded as limitations, never bypassed; identity documents are never collected or transmitted. Channel facts carry basis + source_url + checked_at (M2 provenance governance) |
 
 ## Non-negotiable rules
 
@@ -125,6 +127,28 @@ Verified against the implementation during the 2026-12-26 fresh review:
   orphans secrets. Microsoft personal accounts offer no app-callable
   token revocation (research §3) — disconnect erases local credentials
   only, and the UI says so.
+- M6 broker integrations: email workflows and prepared-manual packages are
+  implemented, synthetically tested (mock SMTP + synthetic identities), and
+  verified against official broker documentation
+  (`docs/research/m6-broker-procedures.md`, 2026-12-29) — not live-verified;
+  no live broker submission has been made and the live smoke test remains
+  blocked on owner authorization. Letters are generated from the encrypted
+  vault payload at send time; broker matching may require identity proof
+  (e.g. CPF for Serasa Experian) that Unveil does not collect — the user
+  supplies any such proof directly to the broker. The `web_form` channel
+  prepares a package only; it never bypasses CAPTCHA/phone-verification/
+  login walls.
+- M6 ruling — the `send_removal` operator CLI is explicitly OUT of the
+  M6 minimized/idempotent path (deferred by ruling, not omitted): it
+  builds the generic letter over the full standard field set (no
+  per-broker workflow minimization), records no `SubmissionAttempt` /
+  idempotency row, and its due-set includes SENT/ACKNOWLEDGED/PROCESSING
+  requests, so a follow-up-due already-sent request can be re-sent (the
+  subsequent SENT→SENT transition then raises). This is inherited M5
+  operator tooling; the web UI + scheduler (adapters/workflows) is the
+  minimized, idempotent, replay-safe route and is what M6 ships. CLI use
+  must be deliberate; a future milestone should delegate it to the
+  adapter.
 
 ## Residual risks (accepted/open)
 

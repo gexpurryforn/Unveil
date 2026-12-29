@@ -397,6 +397,29 @@ def removal_request_list(request):
     return render(request, "core/removal_request_list.html", {"requests": requests})
 
 
+def _broker_has_channel(broker, channel_type):
+    """True if the broker record documents the given submission channel."""
+    return any(
+        c.get("channel") == channel_type
+        for c in (broker.submission_channels or [])
+    )
+
+
+def _broker_has_email(broker):
+    """True if the broker documents an email submission channel.
+
+    M6: mirrors the email adapter's recipient resolution — a documented
+    email channel only. ``privacy_email`` may be a support/general contact
+    and is display-only (docs/research/m6-broker-procedures.md forbids
+    promoting one to a removal channel), so it is NOT treated as an email
+    route here or in the adapter.
+    """
+    return any(
+        c.get("channel") == "email" and (c.get("value") or "").strip()
+        for c in (broker.submission_channels or [])
+    )
+
+
 @login_required
 @rate_limit_view(get_removal_request_limit)
 def removal_request_create(request):
@@ -409,6 +432,34 @@ def removal_request_create(request):
             Jurisdiction, pk=request.POST.get("jurisdiction")
         )
         channel = request.POST.get("channel", "email")
+        # M6: "Guided manual" maps to the broker's documented web_form
+        # channel when it has one, else stays manual.
+        if channel == "manual" and _broker_has_channel(broker, "web_form"):
+            channel = "web_form"
+        # M6: validate the channel + email readiness before storing anything
+        # (Review Focus #3: an arbitrary channel string must be rejected, not
+        # stored). The runtime adapter check remains the backstop.
+        error = None
+        if channel not in {"email", "web_form", "manual"}:
+            error = "Choose a valid submission channel."
+        elif channel == "email" and not _broker_has_email(broker):
+            error = (
+                "This broker has no documented email channel; choose "
+                "guided manual instead."
+            )
+        if error:
+            return render(
+                request,
+                "core/removal_request_form.html",
+                {
+                    "profiles": profiles_for(request.user),
+                    "brokers": Broker.objects.filter(
+                        status="active"
+                    ).order_by("name"),
+                    "jurisdictions": Jurisdiction.objects.all().order_by("code"),
+                    "error": error,
+                },
+            )
         req = RemovalRequest.objects.create(
             profile=profile,
             broker=broker,
@@ -440,10 +491,12 @@ def removal_request_detail(request, pk):
         if (
             request.POST.get("confirm") == "yes"
             and removal_request.state == "APPROVED"
-            and removal_request.channel == "manual"
+            and removal_request.channel in ("manual", "web_form")
         ):
-            # Confirm a prepared manual submission and transition to SENT,
-            # starting the response deadline from the confirmation timestamp.
+            # Confirm a prepared manual/web_form submission and transition to
+            # SENT, starting the response deadline from the confirmation
+            # timestamp. M6: the web_form channel degrades to a real
+            # prepared-manual package, so it confirms through this same path.
             attempt = (
                 removal_request.submission_attempts.filter(state="prepared")
                 .order_by("-created_at")
@@ -460,11 +513,17 @@ def removal_request_detail(request, pk):
                     now=timezone.now(),
                 )
             return redirect("removal-request-detail", pk=removal_request.pk)
+    # M6: the confirm gate covers both prepared-manual channels (manual and
+    # the web_form degradation); the template keys off this.
+    can_confirm = removal_request.state == "APPROVED" and (
+        removal_request.channel in ("manual", "web_form")
+    )
     return render(
         request,
         "core/removal_request_detail.html",
         {
             "req": removal_request,
+            "can_confirm": can_confirm,
             # Read-only inbound-response review (M8, spec §5.7 ruling 2):
             # owner-scoped by construction (the request itself is), newest
             # first, capped at 20. No controls: inbound mail is never

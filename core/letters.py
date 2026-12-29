@@ -7,6 +7,13 @@ requires). Legal periods are cited only when the jurisdiction row
 actually sources a deadline. Representative claims require an
 authority summary — never assumed. This module never sends anything;
 submission stays behind the lifecycle APPROVED gate (M3 send loop).
+
+M6 additions (purely additive — default output is byte-identical):
+``format_disclosure_block`` renders the disclosure lines standalone
+(broker workflows reuse them with their own labels), and
+``build_deletion_email(..., extra_lines=...)`` inserts broker-specific
+framing lines (legal citations, sourced periods) between the legal/
+deadline block and the disclosure intro.
 """
 
 FIELD_LABELS = {
@@ -25,6 +32,22 @@ def _format_value(key, value):
     return str(value)
 
 
+def format_disclosure_block(disclose_fields, profile_payload, labels=None):
+    """Render the "- Label: value" disclosure lines for ``disclose_fields``.
+
+    Only the listed fields are rendered; callers must pass the approved
+    subset (minimization is enforced upstream, in the disclosure plan).
+    ``labels`` overrides ``FIELD_LABELS`` per field (unknown keys fall
+    back to the raw field name).
+    """
+    labels = FIELD_LABELS if labels is None else labels
+    return [
+        f"- {labels.get(field, field)}: "
+        f"{_format_value(field, profile_payload[field])}"
+        for field in disclose_fields
+    ]
+
+
 def build_deletion_email(
     *,
     profile_payload,
@@ -33,6 +56,7 @@ def build_deletion_email(
     disclose_fields,
     representative_name=None,
     representative_authority_summary=None,
+    extra_lines=None,
 ):
     if not disclose_fields:
         raise ValueError("disclose_fields must list at least one field")
@@ -73,12 +97,12 @@ def build_deletion_email(
             f"I submit this request as authorized representative of the "
             f"data subject. Authority: {representative_authority_summary}"
         )
+    if extra_lines:
+        lines.extend(extra_lines)
     lines.append("")
     lines.append("Information to identify my records (only what is needed "
                  "to locate them):")
-    for field in disclose_fields:
-        label = FIELD_LABELS.get(field, field)
-        lines.append(f"- {label}: {_format_value(field, profile_payload[field])}")
+    lines.extend(format_disclosure_block(disclose_fields, profile_payload))
     lines.append("")
     lines.append(
         "Please use this information only to process this request, and "
