@@ -429,9 +429,24 @@ class RemovalRequestChannelValidationTests(TestCase):
         self.assertContains(response, "Choose a valid submission channel")
 
     def test_email_without_email_channel_rejected(self):
-        # (f) email choice for a broker with no email channel/privacy_email.
+        # (f) email choice for a broker with no documented email channel.
         response = self._post_create(self.bare_broker, "email")
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(RemovalRequest.objects.count(), 0)
+        self.assertContains(response, "no documented email channel")
+
+    def test_email_rejected_for_privacy_email_only_broker(self):
+        # Adversarial review finding 3: a privacy_email that is a support
+        # contact (no documented email channel) must NOT be offered as an
+        # email removal route — privacy_email is display-only.
+        support_broker = Broker.objects.create(
+            slug="support-only",
+            name="Support Only (fictional)",
+            privacy_email="support@example.invalid",
+            submission_channels=[],
+        )
+        response = self._post_create(support_broker, "email")
+        self.assertEqual(response.status_code, 200)  # re-rendered error
         self.assertEqual(RemovalRequest.objects.count(), 0)
         self.assertContains(response, "no documented email channel")
 

@@ -191,7 +191,7 @@ default. Not production-ready; no independent audit performed.
   live smoke tests blocked on owner authorization). Also fixed a latent
   M5 bug: `_classify_error` referenced nonexistent
   `smtplib.SMTPServerBusy`, crashing classification on any send error
-  other than recipients-refused. Full suite: 541 tests passing;
+  other than recipients-refused. Full suite: 545 tests passing;
   `manage.py check` clean.
 - M7 security hardening — rate limiting & abuse prevention (2026-12-27/
   28, branch `security/rate-limiting`, merged): sliding-window
@@ -263,7 +263,7 @@ brokers with documented email channels (Serasa Experian, 192.com,
 Whitepages, Bangladesh Whitepages, Amar Porichoy) on M5's email
 adapter, plus honest prepared-manual `web_form` degradation for
 CAPTCHA/phone/login-walled brokers; the branch's earlier fabricated
-HTTP adapters were removed before merge. Full suite: 541 tests
+HTTP adapters were removed before merge. Full suite: 545 tests
 passing; `manage.py check` clean. Broker letters are implemented +
 synthetically tested + verified against official documentation, NOT
 live-verified (owner-authorization blocker unchanged). M8 (mailbox)

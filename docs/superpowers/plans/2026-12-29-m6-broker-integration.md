@@ -85,11 +85,11 @@
 - Consumes: Task 2 helpers.
 - Produces: `BrokerEmailWorkflow` class attributes: `slug: str`, `language: str = "en"`, `request_kind: str`, `required_fields: tuple`, `preferred_fields: tuple`, `subject_override: str` (format with `{broker_name}`; "" ⇒ generic), `extra_lines: tuple`, `expected_period: str`, `limitations: str`, `evidence_sources: tuple` (of `(url, accessed)` strings); methods `match_fields(disclose_fields) -> list[str]` (order-stable: required first, then preferred, filtered to disclose_fields) and `build_request(*, profile_payload, broker, jurisdiction, disclose_fields) -> tuple[str, str]` (default: generic letter + `extra_lines` + subject override). Registry: `register_workflow(wf)`, `get_workflow(slug) -> BrokerEmailWorkflow | None`, `WORKFLOWS: dict`.
 
-- [ ] **Step 1: Write failing tests** — registry round-trip + unknown slug → None; a dummy workflow: `match_fields` filters/orders correctly; default `build_request` output contains extra lines + overridden subject and only match fields; empty-match edge (disclose_fields ∩ match = empty) raises ValueError from build_deletion_email (documented; validate() prevents it upstream).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** base + registry; `workflows/__init__.py` imports the five concrete modules once they exist (Task 4/5 land first in import order — sequence the __init__ imports in Task 5's commit, or import lazily here and extend later; choose: keep `__init__.py` registry-only until Task 5 adds imports).
-- [ ] **Step 4: Run — PASS.**
-- [ ] **Step 5: Commit** `feat(m6): broker email-workflow base + registry`.
+- [x] **Step 1: Write failing tests** — registry round-trip + unknown slug → None; a dummy workflow: `match_fields` filters/orders correctly; default `build_request` output contains extra lines + overridden subject and only match fields; empty-match edge (disclose_fields ∩ match = empty) raises ValueError from build_deletion_email (documented; validate() prevents it upstream).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** base + registry; `workflows/__init__.py` imports the five concrete modules once they exist (Task 4/5 land first in import order — sequence the __init__ imports in Task 5's commit, or import lazily here and extend later; choose: keep `__init__.py` registry-only until Task 5 adds imports).
+- [x] **Step 4: Run — PASS.**
+- [x] **Step 5: Commit** `feat(m6): broker email-workflow base + registry`.
 
 ---
 

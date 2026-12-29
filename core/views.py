@@ -406,17 +406,18 @@ def _broker_has_channel(broker, channel_type):
 
 
 def _broker_has_email(broker):
-    """True if the broker documents an email channel or a privacy email.
+    """True if the broker documents an email submission channel.
 
-    Mirrors the email adapter's recipient resolution (email channel value,
-    else ``privacy_email``), so the create-time check agrees with the
-    runtime backstop.
+    M6: mirrors the email adapter's recipient resolution — a documented
+    email channel only. ``privacy_email`` may be a support/general contact
+    and is display-only (docs/research/m6-broker-procedures.md forbids
+    promoting one to a removal channel), so it is NOT treated as an email
+    route here or in the adapter.
     """
-    has_email_channel = any(
+    return any(
         c.get("channel") == "email" and (c.get("value") or "").strip()
         for c in (broker.submission_channels or [])
     )
-    return has_email_channel or bool((broker.privacy_email or "").strip())
 
 
 @login_required

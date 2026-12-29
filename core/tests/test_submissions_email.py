@@ -7,6 +7,7 @@ from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from core.lifecycle import transition
 from core.models import (
     Broker,
     IdentityProfile,
@@ -336,7 +337,7 @@ class EmailWorkflowHookTests(TestCase):
     # ---- transient failure → retry delivers once (Review Focus #5) --------
 
     def test_transient_failure_then_retry_delivers_exactly_once(self):
-        import socket
+        import smtplib
         from unittest import mock
 
         from django.core.mail import EmailMessage
@@ -351,7 +352,9 @@ class EmailWorkflowHookTests(TestCase):
         def flaky_send(self, *args, **kwargs):
             state["calls"] += 1
             if state["calls"] == 1:
-                raise socket.timeout("connection timed out")
+                # A connection failure is genuinely "not delivered" → safe
+                # to retry (TRANSIENT).
+                raise smtplib.SMTPConnectError(421, b"connection refused")
             return original_send(self, *args, **kwargs)
 
         with mock.patch.object(EmailMessage, "send", flaky_send):
@@ -370,3 +373,80 @@ class EmailWorkflowHookTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         attempts = SubmissionAttempt.objects.filter(removal_request=req)
         self.assertEqual(attempts.filter(state="sent").count(), 1)
+
+    def test_socket_timeout_is_ambiguous_not_retried(self):
+        # Adversarial review finding 2: a mid-send socket timeout is
+        # ambiguous (delivery uncertain — the message may already be
+        # queued), so it must NOT be auto-retried (owner §3/§5). Only a
+        # connection failure (SMTPConnectError) is transient.
+        import socket
+        from unittest import mock
+
+        from django.core.mail import EmailMessage
+
+        req = self.make_request(self.serasa, jurisdiction=self.br)
+        plan = DisclosurePlan(fields=["legal_name", "emails"], letter="x")
+        adapter = EmailSubmissionAdapter()
+        with mock.patch.object(
+            EmailMessage, "send", side_effect=socket.timeout("timed out")
+        ):
+            r = adapter.submit(req, plan, approval=self.user)
+        self.assertFalse(r.ok)
+        self.assertEqual(r.error_class, ErrorClass.AMBIGUOUS)
+        self.assertFalse(r.retryable)
+        attempt = SubmissionAttempt.objects.get(removal_request=req)
+        self.assertEqual(attempt.state, "failed")
+        self.assertEqual(attempt.error_class, "ambiguous")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_readministration_after_denial_sends_fresh_letter(self):
+        # Adversarial review finding 1: the SENT-attempt short-circuit must
+        # NOT silently drop a re-approved request. The lifecycle supports
+        # DENIED->APPROVED / REAPPEARED->APPROVED re-submission, and
+        # transition() re-stamps approved_at, so the short-circuit (scoped
+        # to created_at >= approved_at) must let the re-approved request
+        # send a fresh letter instead of returning a stale replay.
+        req = self.make_request(self.serasa, jurisdiction=self.br)
+        plan = DisclosurePlan(fields=["legal_name", "emails"], letter="x")
+        adapter = EmailSubmissionAdapter()
+        r1 = adapter.submit(req, plan, approval=self.user)
+        self.assertTrue(r1.ok)
+        self.assertEqual(len(mail.outbox), 1)
+
+        req.refresh_from_db()  # submit transitioned it to SENT
+        self.assertEqual(req.state, "SENT")
+        transition(req, "DENIED", actor=self.user, now=timezone.now())
+        transition(req, "APPROVED", actor=self.user, now=timezone.now())
+        self.assertEqual(req.state, "APPROVED")
+
+        r2 = adapter.submit(req, plan, approval=self.user)
+        self.assertTrue(r2.ok)
+        self.assertNotIn("idempotency_replay", r2.evidence)
+        self.assertEqual(len(mail.outbox), 2)  # fresh letter sent
+        self.assertEqual(
+            SubmissionAttempt.objects.filter(
+                removal_request=req, state="sent"
+            ).count(),
+            2,
+        )
+
+    def test_privacy_email_only_broker_has_no_email_route(self):
+        # Adversarial review finding 3: privacy_email is display-only.
+        # Without a documented email submission channel there is no
+        # recipient, so the email route is unavailable (a support contact
+        # is never promoted to a removal channel).
+        support_broker = Broker.objects.create(
+            slug="support-only",
+            name="Support Only (fictional)",
+            privacy_email="support@example.invalid",
+            submission_channels=[],
+        )
+        req = self.make_request(support_broker, jurisdiction=self.br)
+        plan = DisclosurePlan(fields=["legal_name", "emails"], letter="x")
+        adapter = EmailSubmissionAdapter()
+        errors = adapter.validate(req, plan)
+        self.assertTrue(any("no email channel" in e for e in errors))
+        result = adapter.submit(req, plan, approval=self.user)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error_class, ErrorClass.PERMANENT)
+        self.assertEqual(len(mail.outbox), 0)

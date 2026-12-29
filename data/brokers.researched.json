@@ -24,7 +24,8 @@
       {"field_name": "identity_verification", "basis": "sourced", "summary": "No identity document requested on the opt-out page as read; email confirmation required.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
       {"field_name": "contribution_data_sources", "basis": "sourced", "summary": "Broker states it aggregates publicly available information from third-party sources; opt-out does not remove data from original sources.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
       {"field_name": "recurrence", "basis": "sourced", "summary": "Broker warns listings may reappear from refreshed sources and each listing (unique URL) must be opted out individually.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
-      {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated on the opt-out page.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"}
+      {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated on the opt-out page.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "privacy_email", "basis": "sourced", "summary": "M6 research (2026-12-29, docs/research/m6-broker-procedures.md §7): privacy@spokeo.com is named as the contact for difficulties — a support address, not a documented removal-submission channel. Spokeo is manual-assist (per-listing web-form opt-out). The address is retained display-only; Unveil does not treat it as an email removal route.", "source_url": "https://www.spokeo.com/optout", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-29"}
     ]
   },
   {
@@ -76,7 +77,7 @@
       {"field_name": "opt_out_url", "basis": "sourced", "summary": "Official support article links a self-service opt-out site for suppressing a personal listing.", "source_url": "https://support.whitepages.com/hc/en-us/articles/115010106908-Edit-or-Remove-a-personal-listing", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
       {"field_name": "submission_method", "basis": "sourced", "summary": "Per official support steps: open the opt-out site and paste the listing URL into the entry field.", "source_url": "https://support.whitepages.com/hc/en-us/articles/115010106908-Edit-or-Remove-a-personal-listing", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
       {"field_name": "privacy_email", "basis": "sourced", "summary": "Official Consumer Privacy Rights page (read 2026-12-29): California residents may request deletion of non-publicly available information and opt out of the sale/sharing of personal information by email to privacyrequest@whitepages.com (reply 'up to two business days'), or via the Zendesk online form. support@whitepages.com is listed on the 'Your Privacy Choices' page for other questions. privacy_email corrected to privacyrequest@whitepages.com (the documented rights-request channel) and an email submission channel added for the same address, 2026-12-29.", "source_url": "https://www.whitepages.com/privacy/consumer-rights", "source_license": "Official consumer-rights page (factual reference)", "checked_at": "2026-12-29"},
-      {"field_name": "response_period", "basis": "unknown", "summary": "No response period stated in the official text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
+      {"field_name": "response_period", "basis": "sourced", "summary": "M6 research (2026-12-29): the official Consumer Privacy Rights page states a reply 'up to two business days' for the privacyrequest@ email and Zendesk form routes; the automated suppression tool 'endeavors to make changes within 72 hours.'", "source_url": "https://www.whitepages.com/privacy/consumer-rights", "source_license": "Official consumer-rights page (factual reference)", "checked_at": "2026-12-29"},
       {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated in the text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
     ]
   },
@@ -326,11 +327,6 @@
         "channel": "web_form",
         "value": "https://www.truecaller.com/unlisting",
         "basis": "verified"
-      },
-      {
-        "channel": "email",
-        "value": "support@truecaller.com",
-        "basis": "verified"
       }
     ],
     "verification_notes": "Four official pages fetched and read 2026-12-27: /unlisting, /privacy-summary-india, and the two support articles on deactivating/unlisting a number and on deactivating/deleting the account. Procedure documented, NOT tested by Unveil. Regions restricted to IN because no official page read this session states Bangladesh (or other) market coverage; Truecaller's regional privacy summaries are India- and EU-specific.",
@@ -409,7 +405,7 @@
       {
         "field_name": "email_channel",
         "basis": "sourced",
-        "summary": "M6 research (2026-12-29, docs/research/m6-broker-procedures.md §6): Truecaller is MANUAL-ASSIST only. The documented unlisting procedure is the reCAPTCHA-gated web form at truecaller.com/unlisting (deactivate the number in the app first, then unlist; up to 24h; irreversible; spam-marked numbers are ineligible). support@truecaller.com (other regions) / support.eu@truecaller.com (EU/EEA/UK) are documented as contacts for 'further assistance' — NOT as a documented unlisting submission channel. The email channel above remains recorded as a real contact, but no Unveil email workflow is implemented for Truecaller and Unveil does not automate unlisting via e-mail or bypass the reCAPTCHA.",
+        "summary": "M6 research (2026-12-29, docs/research/m6-broker-procedures.md §6): Truecaller is MANUAL-ASSIST only. The documented unlisting procedure is the reCAPTCHA-gated web form at truecaller.com/unlisting (deactivate the number in the app first, then unlist; up to 24h; irreversible; spam-marked numbers are ineligible). support@truecaller.com (other regions) / support.eu@truecaller.com (EU/EEA/UK) are documented as contacts for 'further assistance' — NOT as a documented unlisting submission channel. Truecaller's privacy_email (support@truecaller.com) is retained as a display-only contact and is not treated as a removal channel: Unveil offers no email removal route for Truecaller, implements no email workflow, and does not automate unlisting via e-mail or bypass the reCAPTCHA.",
         "source_url": "https://www.truecaller.com/unlisting",
         "source_license": "Official opt-out page (factual reference)",
         "checked_at": "2026-12-29"

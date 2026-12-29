@@ -138,6 +138,17 @@ Verified against the implementation during the 2026-12-26 fresh review:
   supplies any such proof directly to the broker. The `web_form` channel
   prepares a package only; it never bypasses CAPTCHA/phone-verification/
   login walls.
+- M6 ruling — the `send_removal` operator CLI is explicitly OUT of the
+  M6 minimized/idempotent path (deferred by ruling, not omitted): it
+  builds the generic letter over the full standard field set (no
+  per-broker workflow minimization), records no `SubmissionAttempt` /
+  idempotency row, and its due-set includes SENT/ACKNOWLEDGED/PROCESSING
+  requests, so a follow-up-due already-sent request can be re-sent (the
+  subsequent SENT→SENT transition then raises). This is inherited M5
+  operator tooling; the web UI + scheduler (adapters/workflows) is the
+  minimized, idempotent, replay-safe route and is what M6 ships. CLI use
+  must be deliberate; a future milestone should delegate it to the
+  adapter.
 
 ## Residual risks (accepted/open)
 

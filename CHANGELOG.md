@@ -135,8 +135,12 @@ All notable changes are documented here. Format follows
   M5 bug surfaced by the new tests: `_classify_error` referenced
   `smtplib.SMTPServerBusy` (nonexistent), so any send exception other
   than recipients-refused crashed classification instead of being
-  classified; SMTP outcomes now correctly split transient (timeout /
-  connect error) from ambiguous (never auto-retried). Full suite: 541
+  classified; SMTP outcomes are now correctly split — a connection
+  failure is transient (safe to retry, never delivered), while a
+  timeout, server disconnect, or any other uncertain outcome is
+  ambiguous and never auto-retried (owner §3/§5: a mid-DATA timeout
+  may already have queued the message, so retrying risks duplicate
+  delivery). Full suite: 545
   tests passing; `manage.py check` clean. Still pre-release; not
   production ready.
 

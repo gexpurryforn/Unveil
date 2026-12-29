@@ -54,10 +54,15 @@ class EmailSubmissionAdapter(SubmissionAdapter):
 
     @staticmethod
     def _recipient(broker) -> str:
+        # M6: an email removal request requires a DOCUMENTED email
+        # submission channel. ``privacy_email`` is a broker contact that may
+        # be a support/general address — docs/research/m6-broker-procedures.md
+        # forbids promoting one to a removal channel — so it is display-only
+        # and is never used as a recipient.
         for channel in broker.submission_channels or []:
             if channel.get("channel") == "email" and channel.get("value"):
                 return channel["value"]
-        return broker.privacy_email or ""
+        return ""
 
     # ---- submit ---------------------------------------------------------
 
@@ -69,19 +74,27 @@ class EmailSubmissionAdapter(SubmissionAdapter):
         ).get(pk=req.pk)
 
         # M6 replay short-circuit (owner §3/§5 "never silently resend"): if
-        # this request was already delivered (a SENT attempt exists), return
-        # the prior outcome without sending again. Failed/prepared attempts
-        # do NOT short-circuit — a transient-failure retry must still be able
-        # to send, so "at most one delivered message per attempt sequence"
-        # holds. A SENT attempt implies the request was already approved and
-        # delivered, so returning the prior outcome discloses nothing new.
-        prior_sent = (
-            SubmissionAttempt.objects.filter(
-                removal_request=req, state="sent"
+        # this request was already delivered *under its current approval*,
+        # return the prior outcome without sending again. Scoped to the
+        # current approval epoch (created_at >= approved_at): the lifecycle
+        # explicitly supports re-submission (DENIED→APPROVED,
+        # REAPPEARED→APPROVED) and transition() re-stamps approved_at on
+        # re-approval, so a prior-epoch SENT attempt no longer matches and a
+        # re-approved request sends a fresh letter instead of being silently
+        # dropped. Failed/prepared attempts never short-circuit (a transient
+        # retry must still send), so "at most one delivered message per
+        # approval epoch" holds.
+        prior_sent = None
+        if req.approved_at is not None:
+            prior_sent = (
+                SubmissionAttempt.objects.filter(
+                    removal_request=req,
+                    state="sent",
+                    created_at__gte=req.approved_at,
+                )
+                .order_by("id")
+                .first()
             )
-            .order_by("id")
-            .first()
-        )
         if prior_sent is not None:
             return SubmissionResult(
                 ok=True,
@@ -221,20 +234,29 @@ class EmailSubmissionAdapter(SubmissionAdapter):
 
         if isinstance(exc, smtplib.SMTPRecipientsRefused):
             return ErrorClass.PERMANENT, False
-        # M6 bug fix: this tuple previously referenced
+        # A connection failure means the message was never delivered, so it
+        # is safe to retry.
+        if isinstance(exc, smtplib.SMTPConnectError):
+            return ErrorClass.TRANSIENT, True
+        # M6 bug fix: this method previously referenced
         # ``smtplib.SMTPServerBusy``, which does not exist in the smtplib
         # module. Evaluating it raised AttributeError, so ANY send exception
         # that was not SMTPRecipientsRefused crashed classification instead
         # of being classified (no test exercised the error path before, so
-        # the bug stayed latent). Transient now means an unambiguous "not
-        # delivered" network condition: a socket timeout or a connection
-        # failure. An unexpected server disconnect (SMTPServerDisconnected)
-        # is NOT assumed transient — delivery is uncertain, so it falls
-        # through to AMBIGUOUS and is never auto-retried (owner §3/§5).
-        if isinstance(exc, (socket.timeout, smtplib.SMTPConnectError)):
-            return ErrorClass.TRANSIENT, True
-        # Any other delivery outcome (auth failure, data error, server
-        # disconnect, unknown): do not blindly retry — surface as ambiguous.
+        # the bug stayed latent).
+        #
+        # socket.timeout is deliberately NOT transient: it can fire while
+        # awaiting the server's response to DATA, after the message was
+        # already queued — delivery is uncertain. Owner §3/§5 forbid auto-
+        # retrying ambiguous outcomes, and the scheduler would otherwise
+        # resend up to max_attempts times (duplicate deliveries). Timeouts
+        # are therefore AMBIGUOUS (never auto-retried); a genuine retry
+        # requires fresh user approval. An unexpected server disconnect
+        # (SMTPServerDisconnected) is likewise uncertain → AMBIGUOUS.
+        #
+        # Any other delivery outcome (auth failure, data error, timeout,
+        # server disconnect, unknown): do not blindly retry — surface as
+        # ambiguous.
         return ErrorClass.AMBIGUOUS, False
 
 
