@@ -4,15 +4,16 @@ Adapter modules self-register on import; importing this package makes all
 shipped adapters discoverable through ``core.submissions.registry``.
 
 Adapter registration:
-- EmailSubmissionAdapter and ManualAdapter register themselves for their
-  channels (email, manual).
-- WebFormSubmissionAdapter registers for channel "web_form" and dispatches
-  to broker-specific adapters (TruecallerAdapter, OneNineTwoComAdapter,
-  SpokeoAdapter) based on the removal request's broker slug.
-- Broker-specific adapters are NOT registered in the global registry;
-  they are instantiated by WebFormSubmissionAdapter.
+- EmailSubmissionAdapter registers for channel "email" (M5). Broker-
+  specific email workflows (M6) are consulted by this adapter; they are
+  not separately registered.
+- ManualAdapter registers for channel "manual" (M5).
+- WebFormSubmissionAdapter registers for channel "web_form" (M6). It
+  prepares the broker's documented manual procedure as a package — there
+  is no network submission machinery, because research found no broker
+  documents a machine-submittable removal interface (see
+  docs/research/m6-broker-procedures.md).
 """
 
 from . import email, manual  # noqa: F401  (registers M5 adapters)
-from . import web_form  # noqa: F401  (registers M6 web_form dispatcher)
-from . import truecaller, nineteen_twenty_com, spokeo  # noqa: F401  (defines M6 adapter classes)
+from . import web_form  # noqa: F401  (registers M6 web_form prepared-manual channel)
