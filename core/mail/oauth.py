@@ -66,17 +66,21 @@ def generate_pkce() -> tuple:
 
 
 def build_consent_url(provider, *, client_id, redirect_uri, state, code_challenge) -> str:
-    query = urllib.parse.urlencode(
-        {
-            "response_type": "code",
-            "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "scope": provider.scopes,
-            "state": state,
-            "code_challenge": code_challenge,
-            "code_challenge_method": "S256",
-        }
-    )
+    params = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "scope": provider.scopes,
+        "state": state,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+    }
+    # Provider-specific extras (e.g. Google's access_type=offline —
+    # without it Google issues no refresh token and Gmail OAuth
+    # connections die at first access-token expiry).
+    for name, value in getattr(provider, "extra_auth_params", ()):
+        params[name] = value
+    query = urllib.parse.urlencode(params)
     return f"{provider.authorize_url}?{query}"
 
 

@@ -106,6 +106,33 @@ def _owner_ok(req, owner) -> bool:
     return owner is None or req.profile.owner_id == owner.id
 
 
+# Bounded thread inspection (adversarial review fix #2): In-Reply-To and
+# References are attacker-controllable, and every token examined becomes
+# a DB lookup. The direct parent is In-Reply-To (usually one token) or
+# the LAST token of References, so we inspect the HEAD of In-Reply-To and
+# the TAIL of References, capping each header at
+# MAX_THREAD_TOKENS_PER_HEADER tokens and tail-truncating each raw value
+# to MAX_REF_HEADER_CHARS. Parents beyond the window are not examined —
+# real broker reply chains are short, and the subject token remains the
+# primary link. (delivery_ref is also indexed — migration 0022.)
+MAX_THREAD_TOKENS_PER_HEADER = 10
+MAX_REF_HEADER_CHARS = 2000
+
+
+def _thread_tokens(message):
+    """Bounded threading tokens: In-Reply-To head + References tail."""
+    if message is None:
+        return []
+    try:
+        irl = str(message.get("In-Reply-To", "") or "")[-MAX_REF_HEADER_CHARS:]
+        refs = str(message.get("References", "") or "")[-MAX_REF_HEADER_CHARS:]
+    except Exception:
+        return []
+    tokens = irl.split()[:MAX_THREAD_TOKENS_PER_HEADER]
+    tokens += refs.split()[-MAX_THREAD_TOKENS_PER_HEADER:]
+    return tokens
+
+
 def link_message(message, owner=None):
     """Link an inbound message to a RemovalRequest, or None.
 
@@ -114,8 +141,8 @@ def link_message(message, owner=None):
 
     1. Subject reply token ``[UVR-<token>]`` (RFC2047-decoded) →
        ``RemovalRequest.reply_token``.
-    2. ``In-Reply-To``/``References`` tokens →
-       ``SubmissionAttempt.delivery_ref``.
+    2. ``In-Reply-To``/``References`` tokens (bounded window, see
+       ``_thread_tokens``) → ``SubmissionAttempt.delivery_ref``.
 
     Owner-scoped: when ``owner`` is given, only that owner's requests can
     match. A token/threading hit that belongs to someone else falls
@@ -132,13 +159,7 @@ def link_message(message, owner=None):
         if req is not None and _owner_ok(req, owner):
             return req
 
-    refs = " ".join(
-        [
-            str(message.get("In-Reply-To", "") or " ") if message is not None else "",
-            str(message.get("References", "") or " ") if message is not None else "",
-        ]
-    )
-    for token in refs.split():
+    for token in _thread_tokens(message):
         token = token.strip("<>")
         if not token:
             continue

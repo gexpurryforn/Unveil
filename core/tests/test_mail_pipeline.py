@@ -170,6 +170,68 @@ class LinkTests(PipelineFixtureMixin, TestCase):
         )
         self.assertEqual(link_message(m, owner=self.owner), self.req)
 
+    # -- adversarial-review fix #2: bounded thread inspection ----------------
+
+    def _attempt(self, delivery_ref, key):
+        SubmissionAttempt.objects.create(
+            removal_request=self.req,
+            channel="email",
+            idempotency_key=key,
+            state="sent",
+            delivery_ref=delivery_ref,
+        )
+
+    def test_pathological_references_header_is_bounded(self):
+        # A hostile/buggy mail with a 5000-token References header must
+        # not produce 5000 DB lookups: the tail window (direct parent is
+        # the LAST token) is inspected, bounded.
+        self._attempt("<parent@b.invalid>", "k-big-1")
+        junk = " ".join(f"<junk{i}@x.invalid>" for i in range(5000))
+        m = parse(msg_bytes(references=f"{junk} <parent@b.invalid>"))
+        # 10 token lookups (MAX_THREAD_TOKENS_PER_HEADER) + 2 FK fetches
+        # on the hit (removal_request, then profile for the owner check).
+        with self.assertNumQueries(12):
+            linked = link_message(m, owner=self.owner)
+        self.assertEqual(linked, self.req)
+
+    def test_threading_token_outside_tail_window_not_examined(self):
+        # The bounded-window trade-off is explicit: a token buried at the
+        # head of a 5000-token References header is NOT examined (the
+        # subject token remains the primary link for exotic chains).
+        self._attempt("<junk0@x.invalid>", "k-big-2")
+        junk = " ".join(f"<junk{i}@x.invalid>" for i in range(5000))
+        m = parse(msg_bytes(references=junk))
+        with self.assertNumQueries(10):
+            linked = link_message(m, owner=self.owner)
+        self.assertIsNone(linked)
+
+    def test_in_reply_to_checked_independently_of_huge_references(self):
+        # The direct parent in In-Reply-To links even when References is
+        # pathological — and short-circuits the References scan.
+        self._attempt("<parent@b.invalid>", "k-big-3")
+        junk = " ".join(f"<junk{i}@x.invalid>" for i in range(5000))
+        m = parse(msg_bytes(in_reply_to="<parent@b.invalid>", references=junk))
+        # 1 lookup (In-Reply-To hit short-circuits the References scan)
+        # + 2 FK fetches on the hit.
+        with self.assertNumQueries(3):
+            linked = link_message(m, owner=self.owner)
+        self.assertEqual(linked, self.req)
+
+    def test_huge_single_header_value_truncated(self):
+        # A 500KB single-token header value is tail-truncated before
+        # tokenizing: bounded work, no crash, no link.
+        m = parse(msg_bytes(references="x" * 500_000))
+        with self.assertNumQueries(1):
+            linked = link_message(m, owner=self.owner)
+        self.assertIsNone(linked)
+
+    def test_delivery_ref_is_indexed(self):
+        # Threading lookups hit delivery_ref per token; without an index
+        # each is a full table scan (adversarial-review fix #2). The
+        # migration existence is enforced by `makemigrations --check`.
+        field = SubmissionAttempt._meta.get_field("delivery_ref")
+        self.assertTrue(field.db_index)
+
 
 class PersistTests(PipelineFixtureMixin, TestCase):
     def setUp(self):

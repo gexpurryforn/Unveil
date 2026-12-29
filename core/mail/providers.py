@@ -36,6 +36,12 @@ class ProviderAdapter:
     revoke_url: str  # "" = no app-callable provider-side revocation
     scopes: str
     instructions: str
+    # Extra (name, value) pairs appended to the consent URL. Google
+    # issues NO refresh token unless access_type=offline is present
+    # (its mechanism is a parameter, not a scope like Microsoft's
+    # offline_access); prompt=consent forces re-consent so a refresh
+    # token is (re)issued instead of silently reusing a prior grant.
+    extra_auth_params: tuple = ()
 
 
 PROVIDERS = {
@@ -51,6 +57,7 @@ PROVIDERS = {
         token_url="https://oauth2.googleapis.com/token",
         revoke_url="https://oauth2.googleapis.com/revoke",
         scopes="https://www.googleapis.com/auth/gmail.readonly",
+        extra_auth_params=(("access_type", "offline"), ("prompt", "consent")),
         instructions=(
             "Gmail supports two safe connection methods. Preferred: "
             "Connect with Google (OAuth2) — Unveil requests read-only "

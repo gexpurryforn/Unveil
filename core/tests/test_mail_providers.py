@@ -130,3 +130,37 @@ class OAuthConfigTests(TestCase):
             os.environ.pop("UNVEIL_OAUTH_GOOGLE_CLIENT_SECRET", None)
             with self.assertRaises(OAuthNotConfigured):
                 oauth_settings(PROVIDERS["gmail"])
+
+
+class ConsentUrlParamTests(TestCase):
+    """Adversarial-review fix #1: Google issues NO refresh token unless
+    the consent URL carries access_type=offline. Pinned on the REAL
+    adapter (the OAuth view tests use fake adapters with fake URLs)."""
+
+    def _query(self, slug):
+        from urllib.parse import parse_qs, urlparse
+
+        from core.mail.oauth import build_consent_url
+
+        url = build_consent_url(
+            PROVIDERS[slug],
+            client_id="cid",
+            redirect_uri="https://unveil.invalid/cb/",
+            state="st",
+            code_challenge="ch",
+        )
+        return parse_qs(urlparse(url).query)
+
+    def test_gmail_consent_requests_refresh_token(self):
+        q = self._query("gmail")
+        self.assertEqual(q["access_type"], ["offline"])
+        # prompt=consent forces re-consent so a refresh token is (re)issued
+        # instead of Google silently reusing the prior grant.
+        self.assertEqual(q["prompt"], ["consent"])
+
+    def test_outlook_consent_has_no_access_type_param(self):
+        # Microsoft's mechanism is the offline_access SCOPE (already in
+        # the gmail/outlook scope strings), not an access_type param.
+        q = self._query("outlook")
+        self.assertNotIn("access_type", q)
+        self.assertIn("offline_access", q["scope"][0])

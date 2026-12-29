@@ -525,7 +525,12 @@ class SubmissionAttempt(models.Model):
     channel = models.CharField(max_length=16, choices=RemovalRequest.CHANNEL_CHOICES)
     idempotency_key = models.CharField(max_length=200, unique=True)
     state = models.CharField(max_length=16, choices=STATE_CHOICES, default="prepared")
-    delivery_ref = models.CharField(max_length=255, blank=True, default="")
+    delivery_ref = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        db_index=True,  # threaded-link lookups hit this per token (M8)
+    )
     error_class = models.CharField(max_length=32, blank=True, default="")
     attempts = models.PositiveIntegerField(default=0)
     retryable = models.BooleanField(default=True)

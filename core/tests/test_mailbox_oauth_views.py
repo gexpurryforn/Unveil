@@ -147,6 +147,23 @@ class OAuthViewsTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/accounts/login/", response.url)
 
+    def test_start_rate_limited(self):
+        # Adversarial-review fix #3: the rate-limit tier's own docstring
+        # and the threat-model row claim OAuth start is covered — pin it.
+        with mock.patch.dict(
+            os.environ, {"UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR": "1"}
+        ):
+            first = self.client.post(
+                reverse("mailbox-oauth-start", args=["gmail"]),
+                {"email": "someone@gmail.test.invalid"},
+            )
+            self.assertEqual(first.status_code, 302)
+            second = self.client.post(
+                reverse("mailbox-oauth-start", args=["gmail"]),
+                {"email": "someone@gmail.test.invalid"},
+            )
+            self.assertEqual(second.status_code, 429)
+
     # -- callback: success ------------------------------------------------------
 
     def test_callback_success_creates_active_connection(self):

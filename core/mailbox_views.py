@@ -297,6 +297,7 @@ def mailbox_disconnect(request, pk):
 
 
 @login_required
+@rate_limit_view(get_mailbox_connect_limit)
 def mailbox_oauth_start(request, slug):
     """Begin the provider consent flow. POST-only.
 

@@ -117,6 +117,12 @@ Google: authorize `https://accounts.google.com/o/oauth2/v2/auth`, token
 `https://oauth2.googleapis.com/token`, scope
 `https://www.googleapis.com/auth/gmail.readonly` (sufficient — Unveil
 only reads; readonly also constrains IMAP to read operations).
+**Post-review correction (2026-12-28):** the Google consent URL must
+also carry `access_type=offline` (and `prompt=consent`) — Google's
+mechanism for issuing a refresh token is a *parameter*, not a scope;
+without it Gmail OAuth connections die at first access-token expiry
+(adversarial review, Important #1). Implemented as
+`ProviderAdapter.extra_auth_params`.
 Microsoft: `https://login.microsoftonline.com/common/oauth2/v2.0/...`,
 scope `https://outlook.office.com/IMAP.AccessAsUser.All offline_access`
 (`offline_access` required for refresh tokens). Authorization-code +

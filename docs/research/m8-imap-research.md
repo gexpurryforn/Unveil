@@ -69,6 +69,16 @@ Sources:
   SHA-256(verifier). Unveil is a confidential client (server-side web
   app), so the client secret is sent at the token endpoint; PKCE still
   protects the authorization-code exchange.
+- **Refresh-token issuance differs by provider (correction found in
+  adversarial review, 2026-12-28):** Google issues a refresh token
+  only when the consent URL carries `access_type=offline` (a
+  *parameter* — its scope list has no `offline_access`);
+  `prompt=consent` forces re-consent so the refresh token is
+  (re)issued instead of Google silently reusing a prior grant.
+  Microsoft's mechanism is the `offline_access` **scope**. Unveil
+  models this as `ProviderAdapter.extra_auth_params` (gmail:
+  `access_type=offline`, `prompt=consent`; outlook: none) and pins
+  both shapes with tests on the real adapters.
 - **State**: random 128-bit token, single-use, bound to the user's
   session (verifier, email, user id, redirect URI). The session blob is
   popped before validation outcomes — replays die without a network
