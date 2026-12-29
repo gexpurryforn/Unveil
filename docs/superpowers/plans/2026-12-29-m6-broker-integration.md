@@ -143,11 +143,11 @@
 - Consumes: Tasks 3–5 (`get_workflow`), M5 adapter internals unchanged otherwise.
 - Produces: `EmailSubmissionAdapter.validate` adds: when `get_workflow(req.broker.slug)` exists, every `workflow.required_fields` entry must be in `plan.fields` AND non-empty in the payload, else error `"broker {slug} workflow requires unavailable fields: ..."`. `submit` builds the letter via `workflow.build_request(...)` when a workflow exists, else the existing generic call. Evidence/attempt/transition/classification logic untouched.
 
-- [ ] **Step 1: Write failing tests** — integration (locmem): APPROVED request for `serasa-experian` → sent message subject/body are the PT-BR workflow letter; only match fields disclosed (body excludes "aliases" values); for `192-com` → UK GDPR citation present; evidence == `{broker_slug, message_id}` (assert NO identity substring anywhere in evidence); replay: second submit → no new message (locmem outbox length stays 1), `idempotency_replay`; unapproved → no send; missing required field (payload without legal_name) → PERMANENT with the workflow error, no send; transient classification unchanged (existing tests).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Implement** the hook in `validate` + `submit`.
-- [ ] **Step 4: Run — PASS** + full suite green.
-- [ ] **Step 5: Commit** `feat(m6): email adapter consults broker workflows (minimized letters, required-field gate)`.
+- [x] **Step 1: Write failing tests** — integration (locmem): APPROVED request for `serasa-experian` → sent message subject/body are the PT-BR workflow letter; only match fields disclosed (body excludes "aliases" values); for `192-com` → UK GDPR citation present; evidence == `{broker_slug, message_id}` (assert NO identity substring anywhere in evidence); replay: second submit → no new message (locmem outbox length stays 1), `idempotency_replay`; unapproved → no send; missing required field (payload without legal_name) → PERMANENT with the workflow error, no send; transient classification unchanged (existing tests).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Implement** the hook in `validate` + `submit`.
+- [x] **Step 4: Run — PASS** + full suite green.
+- [x] **Step 5: Commit** `feat(m6): email adapter consults broker workflows (minimized letters, required-field gate)`.
 
 ---
 
