@@ -17,6 +17,10 @@ from django.test import SimpleTestCase
 from core.models import Broker, Jurisdiction
 from core.submissions.workflows import get_workflow, register_workflow
 from core.submissions.workflows.base import BrokerEmailWorkflow
+from core.submissions.workflows.serasa_experian import (
+    PT_LABELS,
+    SerasaExperianWorkflow,
+)
 
 
 EU = Jurisdiction(
@@ -24,6 +28,14 @@ EU = Jurisdiction(
     name="European Union",
     law_name="GDPR Art. 17",
     deadline_days=30,
+    deadline_unit="calendar",
+)
+
+BR = Jurisdiction(
+    code="BR",
+    name="Brazil",
+    law_name="LGPD (Lei nº 13.709/2018)",
+    deadline_days=None,
     deadline_unit="calendar",
 )
 
@@ -178,3 +190,174 @@ class WorkflowAttributeDefaultsTests(SimpleTestCase):
 
     def test_str_repr_uses_slug(self):
         self.assertIn("dummy-test", str(DummyWorkflow()))
+
+
+class SerasaExperianWorkflowTests(SimpleTestCase):
+    """Serasa Experian LGPD email workflow (pt-BR), Task 4.
+
+    Evidence: docs/research/m6-broker-procedures.md §1 (official privacy
+    policy documents dpo@br.experian.com as the rights-request channel;
+    the web LGPD form requires a selfie + ID photos, so it is manual-only
+    and never transmitted by Unveil). Synthetic identities only.
+    """
+
+    def setUp(self):
+        self.wf = SerasaExperianWorkflow()
+        self.broker = Broker(name="Serasa Experian")
+
+    def build(self, disclose, payload=None):
+        return self.wf.build_request(
+            profile_payload=PAYLOAD if payload is None else payload,
+            broker=self.broker,
+            jurisdiction=BR,
+            disclose_fields=disclose,
+        )
+
+    # ---- registration & declared metadata ---------------------------------
+
+    def test_registered_for_slug(self):
+        wf = get_workflow("serasa-experian")
+        self.assertIsInstance(wf, SerasaExperianWorkflow)
+        self.assertEqual(wf.slug, "serasa-experian")
+        self.assertEqual(wf.language, "pt-br")
+        self.assertEqual(wf.request_kind, "lgpd_erasure")
+
+    def test_required_and_preferred_fields(self):
+        self.assertEqual(self.wf.required_fields, ("legal_name",))
+        self.assertEqual(
+            self.wf.preferred_fields,
+            ("date_of_birth", "addresses", "emails", "phones"),
+        )
+
+    def test_expected_period_records_sourced_nuance(self):
+        self.assertEqual(
+            self.wf.expected_period,
+            "Web LGPD form: até 5 dias úteis (official help article); "
+            "LGPD art. 19: 15 days for confirmation/access; "
+            "DPO email route: 'prazo razoável' per policy "
+            "(researched 2026-12-29)",
+        )
+
+    def test_limitations_record_cpf_gap_and_id_document_wall(self):
+        low = self.wf.limitations.lower()
+        # CPF-keyed matching gap is recorded, not worked around.
+        self.assertIn("cpf", low)
+        # The web route's selfie + ID-document requirement is recorded and
+        # explicitly never transmitted by Unveil.
+        self.assertIn("selfie", low)
+        self.assertIn("never", low)
+
+    def test_evidence_sources_are_official_and_dated(self):
+        self.assertTrue(self.wf.evidence_sources)
+        urls = [url for url, _ in self.wf.evidence_sources]
+        self.assertTrue(
+            any("serasaexperian.com.br" in u for u in urls),
+            "official privacy policy must be an evidence source",
+        )
+        for url, accessed in self.wf.evidence_sources:
+            self.assertTrue(url.startswith("https://"))
+            self.assertEqual(accessed, "2026-12-29")
+
+    def test_pt_labels_cover_required_and_preferred_fields(self):
+        for field in self.wf.required_fields + self.wf.preferred_fields:
+            self.assertIn(field, PT_LABELS)
+
+    # ---- subject ----------------------------------------------------------
+
+    def test_subject_override_exact(self):
+        subject, _ = self.build(["legal_name"])
+        self.assertEqual(
+            subject,
+            "Solicitação de eliminação de dados pessoais "
+            "(LGPD, art. 18) — Serasa Experian",
+        )
+
+    # ---- letter content (pt-BR) -------------------------------------------
+
+    def test_ptbr_markers_present(self):
+        _, body = self.build(["legal_name", "emails"])
+        for marker in ("eliminação", "LGPD", "art. 18", "encarregado"):
+            self.assertIn(marker, body)
+
+    def test_legal_citations_and_retention_acknowledgment(self):
+        _, body = self.build(["legal_name"])
+        # LGPD cited precisely (lei number + article + inciso range).
+        self.assertIn("Lei nº 13.709/2018", body)
+        self.assertIn("art. 18", body)
+        self.assertIn("incisos IV a VI", body)
+        # Retention exceptions (art. 16) acknowledged, written confirmation
+        # requested.
+        self.assertIn("art. 16", body)
+        self.assertIn("confirmação por escrito", body)
+
+    def test_no_unsourced_deadline_in_letter(self):
+        # The letter cites LGPD directly and does not hard-code a response
+        # deadline; the sourced period lives in expected_period only.
+        _, body = self.build(["legal_name"])
+        self.assertNotIn("5 dias úteis", body)
+        self.assertNotIn("15 days", body)
+
+    def test_disclosure_block_uses_pt_labels_not_english(self):
+        _, body = self.build(["legal_name", "date_of_birth"])
+        self.assertIn("- Nome completo: Synthetic Person", body)
+        self.assertIn("- Data de nascimento: 1990-01-15", body)
+        # English labels from the generic builder must not leak in.
+        self.assertNotIn("Full legal name", body)
+        self.assertNotIn("Date of birth", body)
+
+    def test_non_ascii_integrity(self):
+        # Review focus #2: PT-BR diacritics survive as proper str through
+        # subject/body construction (locmem/DB encoding is pinned in Task
+        # 6's adapter tests).
+        subject, body = self.build(["legal_name", "emails"])
+        self.assertIn("Solicitação", subject)
+        self.assertIn("eliminação", subject)
+        self.assertIn("nº 13.709/2018", body)
+        self.assertIn("Proteção", body)
+        self.assertIn("consentimento", body)
+        self.assertIn("confirmação", body)
+
+    # ---- disclosure minimization ------------------------------------------
+
+    def test_legal_name_always_disclosed_and_signed(self):
+        _, body = self.build(["legal_name"])
+        self.assertIn("- Nome completo: Synthetic Person", body)
+        # legal_name is required, so it is also the signature line.
+        self.assertTrue(body.rstrip().endswith("Synthetic Person"))
+
+    def test_aliases_never_disclosed(self):
+        # aliases is in neither required nor preferred → never matched,
+        # even when the user approves it.
+        _, body = self.build(["legal_name", "aliases", "emails"])
+        self.assertIn("Synthetic Person", body)
+        self.assertIn("synthetic@example.invalid", body)
+        self.assertNotIn("Fake Alias", body)
+
+    def test_preferred_fields_disclosed_when_available(self):
+        _, body = self.build(
+            ["legal_name", "aliases", "date_of_birth", "emails", "phones"]
+        )
+        self.assertIn("1990-01-15", body)  # DOB preferred & disclosed
+        self.assertIn("+1-555-0100", body)
+        self.assertNotIn("Fake Alias", body)  # aliases still excluded
+
+    def test_undisclosed_contact_blocks_omitted(self):
+        # Only legal_name disclosed → no email/phone/address/DOB lines.
+        _, body = self.build(["legal_name"])
+        self.assertNotIn("Endereço(s) de e-mail", body)
+        self.assertNotIn("Telefone(s)", body)
+        self.assertNotIn("Data de nascimento", body)
+        self.assertNotIn("- Endereço(s): ", body)
+
+    # ---- guard rails (mirror the base builder) ----------------------------
+
+    def test_empty_match_raises_value_error(self):
+        # aliases is not a match field → empty disclosure is rejected.
+        with self.assertRaises(ValueError):
+            self.build(["aliases"])
+
+    def test_missing_payload_field_rejected(self):
+        payload = dict(PAYLOAD)
+        del payload["legal_name"]
+        with self.assertRaises(ValueError):
+            self.build(["legal_name"], payload=payload)
