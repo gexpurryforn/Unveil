@@ -1,8 +1,10 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-27 (0.1.0a1 published; M4 merged to main; M5 broker
-coverage & workflow readiness implemented on branch m5-workflow, CI green).
-Read this first in any new session; update after every meaningful change.
+Last updated: 2026-12-28 (M8 real IMAP mailbox integration implemented
+on branch m8-imap-integration; M7 rate limiting merged to main; M6
+broker submission adapters committed on branch m6-broker-integration,
+pending review/merge). Read this first in any new session; update after
+every meaningful change.
 
 ## Mission
 
@@ -157,6 +159,40 @@ default. Not production-ready; no independent audit performed.
   UK (192.com) plus 6 staged BR/IN/BD records pending review, fictional
   broker records isolated to test fixtures. Full suite: 248 tests
   passing; `manage.py check` clean; remote CI (test + docker) green.
+- M6 broker submission adapters (2026-12-27/28, branch
+  `m6-broker-integration`, committed — pending review/merge, NOT on
+  main): `BrokerSubmissionAdapter` base + web-form adapters for
+  Truecaller, 192.com, Spokeo behind a `web_form` dispatcher; response
+  parsing checks rejection before success indicators; 4xx/5xx
+  classification. Documented-only against live brokers (synthetic
+  mock-HTTP tests). 14 adapter tests. M8 was branched from main
+  without M6; the two touch disjoint files and merge independently.
+- M7 security hardening — rate limiting & abuse prevention (2026-12-27/
+  28, branch `security/rate-limiting`, merged): sliding-window
+  in-memory limiter with per-IP (hashed) + per-user keying,
+  per-account failed-login counting, LRU eviction, middleware
+  (global cap, request-size 413), per-endpoint decorators on signup /
+  login / password reset / scans / removal requests / submissions,
+  per-user pending-job cap; env-configurable; 32 tests + custom test
+  runner. Docs: `docs/security/rate-limiting-threat-model.md`.
+- M8 real IMAP mailbox integration (2026-12-28, branch
+  `m8-imap-integration`): per-user `MailboxConnection` (AES-256-GCM
+  secret, AAD-bound user+connection); provider adapters (Gmail
+  app-password + OAuth2, Outlook OAuth2-only, generic IMAP TLS-only);
+  authorization-code + PKCE consent flow with single-use session state;
+  production IMAP client (TLS validation, timeouts, XOAUTH2,
+  EXAMINE/PEEK read-only, UIDNEXT forward-only cursor, bounded
+  header-first fetch); shared pipeline (owner-scoped token/threading
+  linking, unlinkable drop on BOTH paths, high-confidence-only
+  transitions, phone+email redaction, message-id dedupe); OAuth
+  refresh/rotation/revocation (Google best-effort; Microsoft local-only
+  per §4.6 research); `/mailbox/` UI in the frozen design system;
+  read-only Inbound responses section on request detail; protocol-level
+  fake IMAP server + fake OAuth endpoint for synthetic tests. Fixed two
+  latent M5 bugs (undefined `_TOKEN_RE`; bracketed-vs-stripped
+  threading mismatch). OAuth/mailbox paths: implemented + synthetically
+  tested, NOT live-verified (owner-authorization blocker unchanged).
+  Full suite: 435 tests passing; `manage.py check` clean.
 
 ## Outstanding tasks
 
@@ -195,27 +231,35 @@ workflow readiness (done) → M6 monitoring → M7 hardening/release.
 
 ## Current milestone
 
-M5 — Broker Coverage & Real-World Workflow Readiness implemented on
-branch `m5-workflow` (merged to `main` pending review): submission
-adapter system, tick-loop scheduler, discovery re-checks, IMAP
-classification, deadline follow-up, verification check, broker
-coverage (UK + staged BR/IN/BD), adversarial security tests. 248
-tests passing; remote CI green. M6 (monitoring & dashboard maturity)
-and M7 (hardening & release) remain.
+M8 — Real IMAP Mailbox Integration implemented on branch
+`m8-imap-integration`: per-user mailbox connections (Gmail OAuth2 +
+app password, Outlook OAuth2-only, generic IMAP TLS-only), production
+IMAP client (read-only, forward-only UID cursors, header-first,
+bounded), shared privacy pipeline (unlinkable drop on both paths,
+high-confidence-only transitions, redaction), OAuth token lifecycle
+(refresh/rotation/Google best-effort revocation), `/mailbox/` UI,
+read-only Inbound responses section. Full suite: 435 tests passing;
+`manage.py check` clean. OAuth + mailbox paths are implemented and
+synthetically tested, NOT live-verified (owner-authorization blocker
+unchanged).
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
 ## Recommended next actions
 
-## Recommended next actions
-
-1. Review/merge `m5-workflow` (M5 complete; 248 tests green; remote CI
-   green). Then address M6 monitoring & dashboard maturity.
-2. Continue broker/jurisdiction research: 6 BR/IN/BD records staged in
+1. Owner: live smoke test of the mailbox integration against a
+   dedicated synthetic test mailbox + registered OAuth clients (the
+   only remaining M8 blocker; requires owner credentials/authorization).
+2. Review/merge `m6-broker-integration` (M6 adapters, committed,
+   disjoint from M8) and the M8 branch.
+3. Roadmap M6 (monitoring & dashboard maturity) and M7 remainder
+   (MFA options, backup/retention automation, i18n, release
+   preparation) still open.
+4. Continue broker/jurisdiction research: 6 BR/IN/BD records staged in
    `data/brokers.researched-brinbd.json` pending owner review against
    primary sources before import. EU/AU/NZ/JP/KR still need coverage.
-3. Decide whether a future release commits a transformed CPPA
+5. Decide whether a future release commits a transformed CPPA
    snapshot (terms resolved; currently pipeline-only by design).
-4. Publik HQ listing only after owner approval + sign-in-module
+6. Publik HQ listing only after owner approval + sign-in-module
    security review (deferred by decision).
-5. Triage Dependabot PRs (pip + GitHub Actions) on the public repo.
+7. Triage Dependabot PRs (pip + GitHub Actions) on the public repo.

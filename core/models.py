@@ -525,7 +525,12 @@ class SubmissionAttempt(models.Model):
     channel = models.CharField(max_length=16, choices=RemovalRequest.CHANNEL_CHOICES)
     idempotency_key = models.CharField(max_length=200, unique=True)
     state = models.CharField(max_length=16, choices=STATE_CHOICES, default="prepared")
-    delivery_ref = models.CharField(max_length=255, blank=True, default="")
+    delivery_ref = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        db_index=True,  # threaded-link lookups hit this per token (M8)
+    )
     error_class = models.CharField(max_length=32, blank=True, default="")
     attempts = models.PositiveIntegerField(default=0)
     retryable = models.BooleanField(default=True)
@@ -791,6 +796,7 @@ class InboundMessage(models.Model):
 
     CONFIDENCE_CHOICES = [
         ("high", "High"),
+        ("medium", "Medium"),
         ("low", "Low"),
     ]
 
@@ -801,10 +807,24 @@ class InboundMessage(models.Model):
         blank=True,
         related_name="inbound_messages",
     )
+    mailbox_connection = models.ForeignKey(
+        "MailboxConnection",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="inbound_messages",
+        help_text="Connection the message was polled through (M8); NULL for legacy operator-path mail or after disconnect.",
+    )
     classification = models.CharField(max_length=32, choices=CLASSIFICATION_CHOICES)
     confidence = models.CharField(max_length=16, choices=CONFIDENCE_CHOICES)
     snippet = models.TextField(help_text="Redacted snippet, <=500 chars.")
     message_id = models.CharField(max_length=255, blank=True, default="")
+    source_uid = models.CharField(
+        max_length=32, blank=True, default="", help_text="IMAP UID within the stored validity epoch (provenance only)."
+    )
+    uid_validity = models.CharField(
+        max_length=64, blank=True, default="", help_text="UIDVALIDITY epoch the source_uid belongs to."
+    )
     received_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -812,3 +832,121 @@ class InboundMessage(models.Model):
 
     def __str__(self):
         return f"inbound #{self.pk} {self.classification} [{self.confidence}]"
+
+
+class MailboxConnection(models.Model):
+    """A user-connected mailbox polled for removal-request replies (M8).
+
+    The ``secret`` field stores AES-256-GCM ciphertext (``v1:`` format) of
+    either an app password or a JSON OAuth token bundle, AAD-bound to the
+    owning user AND this row, so a transplanted ciphertext fails closed.
+    Rows are created first (``secret=""``), then ``set_secret`` writes the
+    ciphertext once the pk exists. Key rotation is not implemented
+    project-wide; rotating UNVEIL_MASTER_KEY orphans secrets exactly as it
+    orphans profile ciphertext (spec §7.3).
+    """
+
+    class Provider:
+        GMAIL = "gmail"
+        OUTLOOK = "outlook"
+        GENERIC = "generic"
+
+    PROVIDER_CHOICES = [
+        (Provider.GMAIL, "Gmail"),
+        (Provider.OUTLOOK, "Outlook"),
+        (Provider.GENERIC, "Generic IMAP"),
+    ]
+
+    class AuthMethod:
+        APP_PASSWORD = "app_password"
+        OAUTH2 = "oauth2"
+
+    AUTH_METHOD_CHOICES = [
+        (AuthMethod.APP_PASSWORD, "App password"),
+        (AuthMethod.OAUTH2, "OAuth2"),
+    ]
+
+    class Status:
+        ACTIVE = "active"
+        UNVERIFIED = "unverified"
+        ERROR = "error"
+
+    STATUS_CHOICES = [
+        (Status.ACTIVE, "Active"),
+        (Status.UNVERIFIED, "Unverified"),
+        (Status.ERROR, "Error"),
+    ]
+
+    class SyncStatus:
+        NEVER = "never"
+        OK = "ok"
+        ERROR = "error"
+
+    SYNC_STATUS_CHOICES = [
+        (SyncStatus.NEVER, "Never"),
+        (SyncStatus.OK, "OK"),
+        (SyncStatus.ERROR, "Error"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="mailbox_connections",
+        help_text="NULL never; cascades on account deletion (ciphertext gone).",
+    )
+    provider = models.CharField(max_length=16, choices=PROVIDER_CHOICES)
+    email_address = models.EmailField()
+    auth_method = models.CharField(max_length=16, choices=AUTH_METHOD_CHOICES)
+    secret = models.TextField(
+        default="",
+        blank=True,
+        help_text="AES-256-GCM ciphertext (v1:) of the app password or OAuth token bundle; AAD-bound to user+connection.",
+    )
+    imap_host = models.CharField(
+        max_length=255, blank=True, null=True, help_text="Generic-provider override; else from the provider adapter."
+    )
+    imap_port = models.IntegerField(blank=True, null=True)
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, default=Status.ACTIVE
+    )
+    consecutive_auth_failures = models.PositiveSmallIntegerField(default=0)
+    uid_validity = models.CharField(
+        max_length=64, blank=True, default="", help_text="UIDVALIDITY epoch of the current cursor."
+    )
+    last_uid = models.BigIntegerField(
+        default=0,
+        help_text="Next UID eligible for processing: server UIDNEXT at bootstrap, max-processed+1 after sync; searches are inclusive from this value (forward-only, never a sweep).",
+    )
+    last_sync_at = models.DateTimeField(blank=True, null=True)
+    last_sync_status = models.CharField(
+        max_length=16, choices=SYNC_STATUS_CHOICES, default=SyncStatus.NEVER
+    )
+    last_error = models.CharField(
+        max_length=500,
+        blank=True,
+        default="",
+        help_text="Redacted message only; never credentials, tokens, or raw server data.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = [("user", "email_address")]
+
+    def __str__(self):
+        return f"mailbox {self.email_address} ({self.provider}/{self.status})"
+
+    def secret_aad(self) -> bytes:
+        return f"mailbox:{self.user_id}:{self.pk}".encode("utf-8")
+
+    def set_secret(self, plaintext: str) -> None:
+        if not self.user_id or not self.pk:
+            raise VaultError("connection owner and pk are required before encryption")
+        self.secret = encrypt_text(plaintext, aad=self.secret_aad())
+
+    def get_secret(self) -> str:
+        return decrypt_text(self.secret, aad=self.secret_aad())
+
+    def is_oauth2(self) -> bool:
+        return self.auth_method == self.AuthMethod.OAUTH2

@@ -72,6 +72,36 @@ All notable changes are documented here. Format follows
   deferred gaps documented in `docs/security/rate-limiting-threat-model.md`.
   Full suite: 281 tests passing; `manage.py check` clean. Still
   pre-release; not production ready.
+- M8 real IMAP mailbox integration: per-user `MailboxConnection`
+  (secret encrypted AES-256-GCM, AAD-bound to user+connection);
+  provider adapters — Gmail (OAuth2 + app password), Outlook
+  (OAuth2 only; Microsoft rejects passwords over IMAP since
+  2024-09-16), generic IMAP (app password, TLS-only);
+  authorization-code + PKCE consent flow with single-use session state
+  and replay/code-reuse rejection; production IMAP client (TLS cert
+  validation by default, socket timeouts, XOAUTH2, read-only EXAMINE +
+  BODY.PEEK, forward-only UIDNEXT cursor with UIDVALIDITY adoption,
+  bounded header-first retrieval); shared inbound pipeline for BOTH
+  per-user and legacy operator mailboxes (owner-scoped token/threading
+  linking, unlinkable mail dropped and never persisted, bodies fetched
+  only for linked mail, redacted snippets with email + phone-like
+  digit scrubbing, message-id dedupe, confidence-gated transitions —
+  high only, `removal_confirmed` never reaches VERIFIED_REMOVED);
+  OAuth refresh at ≤120 s before expiry with rotation persistence and
+  invalid_grant → reconnect-required; disconnect cancels queued jobs,
+  erases credentials, and attempts Google-side revocation best-effort
+  (Microsoft has no app-callable revocation — UI says so); `/mailbox/`
+  connection page in the frozen design system; read-only "Inbound
+  responses" section on removal-request detail; `poll_mailbox
+  --connection/--all` modes; per-user mailbox-connect rate-limit tier.
+  Fixed two latent M5 bugs: undefined `_TOKEN_RE` (NameError path) and
+  bracketed-vs-stripped `delivery_ref` threading mismatch. Testing is
+  synthetic only (protocol-level fake IMAP server + fake OAuth
+  endpoint): OAuth2 and mailbox paths are **implemented and
+  synthetically tested, not live-verified**; live smoke test remains
+  blocked on owner authorization + a dedicated test mailbox. Research:
+  `docs/research/m8-imap-research.md`. Full suite: 435 tests passing;
+  `manage.py check` clean. Still pre-release; not production ready.
 
 ### Changed
 

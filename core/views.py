@@ -463,7 +463,16 @@ def removal_request_detail(request, pk):
     return render(
         request,
         "core/removal_request_detail.html",
-        {"req": removal_request},
+        {
+            "req": removal_request,
+            # Read-only inbound-response review (M8, spec §5.7 ruling 2):
+            # owner-scoped by construction (the request itself is), newest
+            # first, capped at 20. No controls: inbound mail is never
+            # actionable beyond the pipeline's fixed whitelist.
+            "inbound_messages": removal_request.inbound_messages.select_related(
+                "mailbox_connection"
+            ).order_by("-received_at")[:20],
+        },
     )
 
 

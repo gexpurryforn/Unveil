@@ -187,3 +187,33 @@ UNVEIL_HIBP_API_KEY = os.environ.get("UNVEIL_HIBP_API_KEY", "")
 # in-memory limiter is sufficient for a single instance; a shared backend can
 # be plugged in later by replacing core.rate_limit.get_rate_limiter().
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Mailbox integration (M8 — see docs/research/m8-imap-research.md and
+# docs/superpowers/specs/2026-12-28-imap-mailbox-integration-design.md)
+#
+# All optional. Read from the environment at request/poll time.
+#
+#   UNVEIL_OAUTH_GOOGLE_CLIENT_ID / _SECRET       enable Gmail OAuth2
+#                                                 connections (hidden in UI
+#                                                 when unset)
+#   UNVEIL_OAUTH_MICROSOFT_CLIENT_ID / _SECRET    enable Outlook OAuth2
+#                                                 connections (Outlook has
+#                                                 NO app-password path:
+#                                                 Microsoft requires OAuth2
+#                                                 for IMAP since 2024-09-16)
+#   UNVEIL_MAIL_POLL_INTERVAL_MINUTES (default 15)  per-connection reschedule
+#   UNVEIL_IMAP_TIMEOUT_SECONDS     (default 30)   socket timeout for polls
+#   UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR (default 10)
+#
+# Registering the OAuth clients: create OAuth client IDs in the Google
+# Cloud / Microsoft Entra portals with redirect URI
+# <public-base>/mailbox/oauth/<provider>/callback/ — see the design doc.
+# OAuth tokens and app passwords are stored encrypted (AES-256-GCM,
+# AAD-bound per user+connection); key rotation behaves like profile
+# ciphertext rotation (not implemented project-wide yet).
+#
+# Honesty label: OAuth2 + app-password paths are implemented and
+# synthetically tested, NOT live-verified (live testing requires a
+# dedicated test mailbox + owner authorization).
+# ---------------------------------------------------------------------------

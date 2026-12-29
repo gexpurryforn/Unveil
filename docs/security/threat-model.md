@@ -37,6 +37,11 @@ users (spam removal-request volume); future plugin/form automation.
 | Identity-document over-collection | Brokers flagged `requires_identity_document`; excluded by default (optout lesson); never ask SSN/ID beyond broker's own process |
 | Crypto misuse | AESGCM with fresh random nonce per value and owner-bound AAD; tamper/transplant ⇒ opaque decrypt failure. `v1:` prefix reserves rotation; a keyring is not implemented (see DB-theft row) |
 | Dependency compromise | Pinned requirements, minimal deps, `pip-audit` in CI roadmap |
+| Mailbox credential theft at rest (M8) | Mailbox secrets (app passwords, OAuth token bundles) encrypted AES-256-GCM with AAD bound to user+connection (transplant fails closed, pinned); never logged, never in job payloads; stored errors are fixed text or exception class names; disconnect deletes the ciphertext. Key rotation carries the same not-implemented caveat as profiles |
+| Malicious / phishing broker mail (M8) | All inbound mail untrusted: linking requires an owner-scoped subject token or `delivery_ref` threading match (sender address or subject prose alone never links); unlinkable mail is dropped and never persisted (both mailbox paths); classification never reaches `VERIFIED_REMOVED`; auto-transitions fire only at high confidence; snippets redacted (emails + phone-like digits); attachments never collected; bodies fetched only for linked mail |
+| Mailbox over-collection / oracle use (M8) | Forward-only: mail already in the inbox at connect is never processed; header-first: bodies only for linked mail; read-only `EXAMINE`/`BODY.PEEK` (flags never changed, STORE impossible); bounded polls (50 messages, 256 KB per-body cap); mailbox contents are never used for profiling/analytics (no such code path) |
+| OAuth consent-flow abuse (M8) | Authorization-code + PKCE (S256); single-use session state (popped before validation outcomes) ⇒ replay, code-reuse, provider-mismatch, and cross-user callbacks all rejected without an exchange; start route is POST-only (mailbox address never rides in a URL); connect attempts per-user rate-limited |
+| Provider-side revocation over-claiming (M8) | Google: best-effort RFC 7009 revoke on disconnect (documented endpoint; failures never block local deletion). Microsoft: no app-callable revocation exists for personal accounts (research §3) — disconnect is local-only and the UI points at account.live.com/consent/Manage. UI/docs always distinguish local deletion from provider-side revocation |
 
 ## Non-negotiable rules
 
@@ -109,6 +114,17 @@ Verified against the implementation during the 2026-12-26 fresh review:
   are enforced (M7). A strict per-user *daily* send budget is still not a
   separate mechanism (hourly sliding windows approximate it); the
   architecture reserves the mechanism for a future daily counter.
+- M8 mailbox integration: OAuth2, app-password, and IMAP paths are
+  implemented and **synthetically tested** (protocol-level fake IMAP
+  server, fake OAuth endpoint) — not live-verified. The live smoke test
+  requires a dedicated test mailbox + owner authorization and remains
+  blocked. Generic IMAP hosts are user-supplied (login-gated,
+  per-user rate-limited, TLS-only) — operators are responsible for the
+  targets they add. Mailbox-secret key rotation behaves like profile
+  ciphertext rotation: not implemented; rotating `UNVEIL_MASTER_KEY`
+  orphans secrets. Microsoft personal accounts offer no app-callable
+  token revocation (research §3) — disconnect erases local credentials
+  only, and the UI says so.
 
 ## Residual risks (accepted/open)
 

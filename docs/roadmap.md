@@ -129,5 +129,32 @@ Rate limiting, MFA options, backup/retention automation, i18n locales
 with real translations, security review, Publik HQ listing preparation
 (public repo + release; sign-in module only after its own threat
 review), v0.1.0 release.
+
+Progress (2026-12-28): rate limiting & abuse prevention **done and
+merged** (`core/rate_limit.py`, middleware, per-endpoint tiers, custom
+test runner — `docs/security/rate-limiting-threat-model.md`). MFA
+options, backup/retention automation, i18n, security review, Publik HQ
+prep, and the v0.1.0 release remain open.
+
 Exit: release checklist in PROJECT.md complete; no unverified claims
 in listing or README.
+
+## M8 — Real IMAP mailbox integration (done 2026-12-28)
+
+Per-user mailbox connections (Gmail OAuth2 + app password, Outlook
+OAuth2-only, generic IMAP TLS-only), production read-only IMAP client
+(TLS validation, timeouts, forward-only UIDNEXT cursors, bounded
+header-first retrieval), privacy pipeline dropping unlinkable mail on
+both mailbox paths, confidence-gated transitions, encrypted
+credentials with refresh/rotation/revocation semantics, `/mailbox/`
+UI in the frozen design system, read-only Inbound responses review
+section. 435 tests passing. OAuth2 + mailbox paths are synthetically
+tested, **not live-verified**; the live smoke test remains blocked on
+owner authorization + a dedicated test mailbox. Design:
+`docs/superpowers/specs/2026-12-28-imap-mailbox-integration-design.md`;
+research: `docs/research/m8-imap-research.md`.
+
+Note: the 2026-12-27/28 broker submission-adapter work is labeled M6
+in CHANGELOG/PROJECT.md (branch `m6-broker-integration`, pending
+review/merge); this roadmap's M6 (monitoring & dashboard maturity)
+remains unstarted.
