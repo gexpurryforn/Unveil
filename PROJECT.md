@@ -1,10 +1,11 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-28 (M8 real IMAP mailbox integration implemented
-on branch m8-imap-integration; M7 rate limiting merged to main; M6
-broker submission adapters committed on branch m6-broker-integration,
-pending review/merge). Read this first in any new session; update after
-every meaningful change.
+Last updated: 2026-12-29 (M6 real broker integrations implemented on
+branch m6-broker-integration — broker-specific email workflows plus an
+honest prepared-manual web_form degradation replace the branch's earlier
+fabricated HTTP-adapter approach; M8 mailbox integration and M7 rate
+limiting merged to main). Read this first in any new session; update
+after every meaningful change.
 
 ## Mission
 
@@ -159,14 +160,39 @@ default. Not production-ready; no independent audit performed.
   UK (192.com) plus 6 staged BR/IN/BD records pending review, fictional
   broker records isolated to test fixtures. Full suite: 248 tests
   passing; `manage.py check` clean; remote CI (test + docker) green.
-- M6 broker submission adapters (2026-12-27/28, branch
-  `m6-broker-integration`, committed — pending review/merge, NOT on
-  main): `BrokerSubmissionAdapter` base + web-form adapters for
-  Truecaller, 192.com, Spokeo behind a `web_form` dispatcher; response
-  parsing checks rejection before success indicators; 4xx/5xx
-  classification. Documented-only against live brokers (synthetic
-  mock-HTTP tests). 14 adapter tests. M8 was branched from main
-  without M6; the two touch disjoint files and merge independently.
+- M6 real broker integrations (2026-12-29, branch
+  `m6-broker-integration`): broker-specific **email workflows** for the
+  five seeded brokers whose own documentation documents an email
+  submission channel — Serasa Experian (BR, LGPD art. 18, pt-BR letter),
+  192.com (GB, UK GDPR art. 17/21 objection), Whitepages (US, CCPA
+  §1798.105 deletion + §1798.120 sale/sharing opt-out), Bangladesh
+  Whitepages and Amar Porichoy (BD) — on M5's proven email adapter
+  (approval re-check at execution, reply-token stamping, idempotency +
+  replay short-circuit, disclosure minimization). Each workflow
+  (`core/submissions/workflows/`) declares the broker's match fields,
+  legal citations, sourced period, limitations and evidence sources;
+  letters disclose only match fields ∩ approved ∩ payload. The
+  `web_form` channel degrades to a real **prepared-manual package**
+  (SubmissionAttempt `prepared` with the broker's documented opt-out URL
+  + procedure) for CAPTCHA/phone/login-walled brokers. Creation view
+  validates the channel + offers "Guided manual"; the detail confirm
+  gate covers web_form (APPROVED→SENT + deadline). Seed records gained
+  evidence-based email channels (whitepages `privacyrequest@`, 192-com
+  `feedback@`) + dated provenance facts. **REMOVED before merge:** this
+  branch's earlier fabricated web-form HTTP adapters (Truecaller /
+  192.com / Spokeo — POSTed guessed fields to human-facing pages,
+  keyword-grepped responses for success, stored identity data in
+  evidence, no idempotency); research (`docs/research/m6-broker-procedures.md`,
+  2026-12-29) found no broker documents a machine-submittable removal
+  interface, and that approach risked false removal claims + duplicate
+  submissions. Honest labels: implemented + synthetically tested (mock
+  SMTP + synthetic identities) + verified against official broker
+  documentation; **NOT live-verified** (no live broker submission made;
+  live smoke tests blocked on owner authorization). Also fixed a latent
+  M5 bug: `_classify_error` referenced nonexistent
+  `smtplib.SMTPServerBusy`, crashing classification on any send error
+  other than recipients-refused. Full suite: 541 tests passing;
+  `manage.py check` clean.
 - M7 security hardening — rate limiting & abuse prevention (2026-12-27/
   28, branch `security/rate-limiting`, merged): sliding-window
   in-memory limiter with per-IP (hashed) + per-user keying,
@@ -231,17 +257,17 @@ workflow readiness (done) → M6 monitoring → M7 hardening/release.
 
 ## Current milestone
 
-M8 — Real IMAP Mailbox Integration implemented on branch
-`m8-imap-integration`: per-user mailbox connections (Gmail OAuth2 +
-app password, Outlook OAuth2-only, generic IMAP TLS-only), production
-IMAP client (read-only, forward-only UID cursors, header-first,
-bounded), shared privacy pipeline (unlinkable drop on both paths,
-high-confidence-only transitions, redaction), OAuth token lifecycle
-(refresh/rotation/Google best-effort revocation), `/mailbox/` UI,
-read-only Inbound responses section. Full suite: 435 tests passing;
-`manage.py check` clean. OAuth + mailbox paths are implemented and
-synthetically tested, NOT live-verified (owner-authorization blocker
-unchanged).
+M6 — Real Broker Integrations implemented on branch
+`m6-broker-integration`: broker-specific email workflows for five
+brokers with documented email channels (Serasa Experian, 192.com,
+Whitepages, Bangladesh Whitepages, Amar Porichoy) on M5's email
+adapter, plus honest prepared-manual `web_form` degradation for
+CAPTCHA/phone/login-walled brokers; the branch's earlier fabricated
+HTTP adapters were removed before merge. Full suite: 541 tests
+passing; `manage.py check` clean. Broker letters are implemented +
+synthetically tested + verified against official documentation, NOT
+live-verified (owner-authorization blocker unchanged). M8 (mailbox)
+and M7 (rate limiting) are merged to main.
 Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
 cryptography 51.0.1, dj-database-url 3.2.0.
 
@@ -250,8 +276,9 @@ cryptography 51.0.1, dj-database-url 3.2.0.
 1. Owner: live smoke test of the mailbox integration against a
    dedicated synthetic test mailbox + registered OAuth clients (the
    only remaining M8 blocker; requires owner credentials/authorization).
-2. Review/merge `m6-broker-integration` (M6 adapters, committed,
-   disjoint from M8) and the M8 branch.
+2. Merge `m6-broker-integration` (M6 real broker integrations,
+   implemented + synthetically tested); then owner-authorized live
+   smoke test of the broker email workflows (the remaining M6 blocker).
 3. Roadmap M6 (monitoring & dashboard maturity) and M7 remainder
    (MFA options, backup/retention automation, i18n, release
    preparation) still open.

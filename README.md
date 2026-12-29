@@ -7,8 +7,9 @@ reappearances. Self-hostable; no subscriptions, no paywalled privacy.
 
 **Status: public pre-release `0.1.0a1`.** For evaluation and self-host
 testing only. The encrypted vault, registry, request lifecycle,
-discovery, tick-loop scheduler, rate limiting, and mailbox integration
-exist with a passing test suite. Live broker submissions and live
+discovery, tick-loop scheduler, rate limiting, mailbox integration, and
+broker email workflows exist with a passing test suite. Live broker
+submissions and live
 mailbox/OAuth connections are **not live-verified** (synthetic testing
 only; live testing requires your own authorization) — see
 `docs/roadmap.md`. **Not production security ready; no security audit
@@ -40,6 +41,36 @@ progress — under `/mailbox/`:
   per-deployment Google client ID (`UNVEIL_OAUTH_GOOGLE_CLIENT_ID` /
   `_SECRET` in `.env`); Outlook likewise (`UNVEIL_OAUTH_MICROSOFT_*`).
   Details: `docs/research/m8-imap-research.md`.
+
+## Broker integration (M6)
+
+Unveil files removal requests with data brokers through two honest
+channels:
+
+- **Email workflows:** for brokers whose own documentation documents an
+  email submission channel, Unveil prepares and — with your explicit
+  approval — sends a minimized, broker-specific deletion-request letter.
+  Implemented for five brokers: Serasa Experian (Brazil, LGPD art. 18,
+  Portuguese letter), 192.com (UK, UK GDPR art. 17/21 objection),
+  Whitepages (US, CCPA §1798.105 deletion + §1798.120 sale/sharing
+  opt-out), Bangladesh Whitepages, and Amar Porichoy (Bangladesh). Each
+  letter discloses only the identity fields that broker's documented
+  matching requires, and only those you explicitly approve.
+- **Guided manual:** for brokers behind CAPTCHA, phone-verification,
+  account-login, or identity-document walls, Unveil prepares the
+  disclosure package plus the broker's documented opt-out procedure and
+  URL. You complete the submission at the broker's own site, then
+  confirm in Unveil (which starts the response deadline). Unveil never
+  bypasses CAPTCHAs or access controls, and never collects or transmits
+  identity documents.
+
+**Honesty:** these integrations are implemented, synthetically tested
+(mock SMTP + synthetic identities), and verified against official broker
+documentation (`docs/research/m6-broker-procedures.md`, 2026-12-29) —
+but **not live-verified**. No live broker submission has been made; live
+smoke tests remain blocked on owner authorization. An accepted submission
+is not a removal: only independent re-verification establishes
+VERIFIED_REMOVED.
 
 ## Quickstart (local, SQLite)
 
