@@ -47,9 +47,9 @@
     "status": "active",
     "facts": [
       {"field_name": "opt_out_url", "basis": "sourced", "summary": "Official FAQ/support describes searching the database, selecting the record, and verifying via an emailed link.", "source_url": "https://support.beenverified.com/hc/en-us/articles/222411908-How-do-I-remove-my-name-from-BeenVerified-s-people-search-results", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
-      {"field_name": "submission_method", "basis": "sourced", "summary": "Web flow: find and select your record, submit email, click verification link in the email.", "source_url": "https://support.beenverified.com/hc/en-us/articles/222411908-How-do-I-remove-my-name-from-BeenVerified-s-people-search-results", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "submission_method", "basis": "sourced", "summary": "M6 research (2026-12-29): official opt-out flow (beenverified.com/app/optout/search) is search the database → select the record → verification email link → confirmation email. No documented submission e-mail exists for BeenVerified. Recorded from the M6 research read of the official opt-out page.", "source_url": "https://www.beenverified.com/app/optout/search", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-29"},
       {"field_name": "identity_verification", "basis": "sourced", "summary": "Email verification required; exact identity fields beyond email not confirmed from primary text this session.", "source_url": "https://support.beenverified.com/hc/en-us/articles/222411908-How-do-I-remove-my-name-from-BeenVerified-s-people-search-results", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
-      {"field_name": "response_period", "basis": "unknown", "summary": "No response period stated in the official support text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
+      {"field_name": "response_period", "basis": "sourced", "summary": "M6 research (2026-12-29): removal happens 'in most cases' within ~24 hours after processing (secondary reading of the official opt-out flow; the support FAQ is bot-walled). No fixed statutory deadline is asserted.", "source_url": "https://www.beenverified.com/app/optout/search", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-29"},
       {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated in the text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
     ]
   },
@@ -58,10 +58,11 @@
     "name": "Whitepages",
     "category": "people_search",
     "regions": ["US"],
-    "privacy_email": "support@whitepages.com",
+    "privacy_email": "privacyrequest@whitepages.com",
     "opt_out_url": "https://www.whitepages.com/suppression-requests",
     "submission_channels": [
-      {"channel": "web_form", "value": "https://www.whitepages.com/suppression-requests", "basis": "sourced"}
+      {"channel": "web_form", "value": "https://www.whitepages.com/suppression-requests", "basis": "sourced"},
+      {"channel": "email", "value": "privacyrequest@whitepages.com", "basis": "sourced"}
     ],
     "verification_notes": "Procedure from official Whitepages support/privacy pages (search-indexed text; direct page fetches bot-walled 2026-12-26). Documented, NOT tested by Unveil.",
     "requires_identity_document": false,
@@ -74,7 +75,7 @@
     "facts": [
       {"field_name": "opt_out_url", "basis": "sourced", "summary": "Official support article links a self-service opt-out site for suppressing a personal listing.", "source_url": "https://support.whitepages.com/hc/en-us/articles/115010106908-Edit-or-Remove-a-personal-listing", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
       {"field_name": "submission_method", "basis": "sourced", "summary": "Per official support steps: open the opt-out site and paste the listing URL into the entry field.", "source_url": "https://support.whitepages.com/hc/en-us/articles/115010106908-Edit-or-Remove-a-personal-listing", "source_license": "Official support pages (factual reference)", "checked_at": "2026-12-26"},
-      {"field_name": "privacy_email", "basis": "sourced", "summary": "Privacy policy text lists support@whitepages.com as an opt-out contact.", "source_url": "https://whitepages.com/privacy", "source_license": "Official privacy policy (factual reference)", "checked_at": "2026-12-26"},
+      {"field_name": "privacy_email", "basis": "sourced", "summary": "Official Consumer Privacy Rights page (read 2026-12-29): California residents may request deletion of non-publicly available information and opt out of the sale/sharing of personal information by email to privacyrequest@whitepages.com (reply 'up to two business days'), or via the Zendesk online form. support@whitepages.com is listed on the 'Your Privacy Choices' page for other questions. privacy_email corrected to privacyrequest@whitepages.com (the documented rights-request channel) and an email submission channel added for the same address, 2026-12-29.", "source_url": "https://www.whitepages.com/privacy/consumer-rights", "source_license": "Official consumer-rights page (factual reference)", "checked_at": "2026-12-29"},
       {"field_name": "response_period", "basis": "unknown", "summary": "No response period stated in the official text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
       {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated in the text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
     ]
@@ -100,8 +101,8 @@
     "facts": [
       {"field_name": "opt_out_url", "basis": "sourced", "summary": "Official opt-out/suppression center: search for the report and select the listing to remove.", "source_url": "https://truthfinder.com/opt-out", "source_license": "Official opt-out page (factual reference)", "checked_at": "2026-12-26"},
       {"field_name": "submission_method", "basis": "sourced", "summary": "Online flow with identity-verification steps and a confirmation email (per official help text). Official contact page lists online, phone, or mail as opt-out options.", "source_url": "https://truthfinder.com/help/remove", "source_license": "Official help pages (factual reference)", "checked_at": "2026-12-26"},
-      {"field_name": "identity_verification", "basis": "sourced", "summary": "Official help requires completing identity verification steps; exact fields not confirmed from primary text this session (secondary guides claim name/DOB/contact fields — unverified).", "source_url": "https://truthfinder.com/help/remove", "source_license": "Official help pages (factual reference)", "checked_at": "2026-12-26"},
-      {"field_name": "response_period", "basis": "unknown", "summary": "No response period stated in the official text reviewed (a 48-hour figure in secondary guides is unverified).", "source_url": "", "source_license": "", "checked_at": "2026-12-26"},
+      {"field_name": "identity_verification", "basis": "sourced", "summary": "M6 research (2026-12-29, docs/research/m6-broker-procedures.md §9): a TruthFinder Suppression Request at suppression.peopleconnect.us requires full name, date of birth, and a verifiable phone or email; the people-search opt-out flow adds identity-verification steps. No identity document is requested. Recorded from the M6 research read of the official PeopleConnect suppression center.", "source_url": "https://suppression.peopleconnect.us/?brand=TruthFinder", "source_license": "Official PeopleConnect suppression center (factual reference)", "checked_at": "2026-12-29"},
+      {"field_name": "response_period", "basis": "sourced", "summary": "M6 research (2026-12-29): PeopleConnect states records 'typically stop appearing within a few days' after a suppression request; some data may be retained (fraud/billing/legal/backups). No fixed statutory deadline is asserted by the broker.", "source_url": "https://suppression.peopleconnect.us/?brand=TruthFinder", "source_license": "Official PeopleConnect suppression center (factual reference)", "checked_at": "2026-12-29"},
       {"field_name": "representative_requests", "basis": "unknown", "summary": "Whether authorized representatives may submit is not stated in the text reviewed.", "source_url": "", "source_license": "", "checked_at": "2026-12-26"}
     ]
   },
@@ -404,6 +405,14 @@
         "source_url": "",
         "source_license": "",
         "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "email_channel",
+        "basis": "sourced",
+        "summary": "M6 research (2026-12-29, docs/research/m6-broker-procedures.md §6): Truecaller is MANUAL-ASSIST only. The documented unlisting procedure is the reCAPTCHA-gated web form at truecaller.com/unlisting (deactivate the number in the app first, then unlist; up to 24h; irreversible; spam-marked numbers are ineligible). support@truecaller.com (other regions) / support.eu@truecaller.com (EU/EEA/UK) are documented as contacts for 'further assistance' — NOT as a documented unlisting submission channel. The email channel above remains recorded as a real contact, but no Unveil email workflow is implemented for Truecaller and Unveil does not automate unlisting via e-mail or bypass the reCAPTCHA.",
+        "source_url": "https://www.truecaller.com/unlisting",
+        "source_license": "Official opt-out page (factual reference)",
+        "checked_at": "2026-12-29"
       }
     ]
   },

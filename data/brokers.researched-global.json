@@ -11,6 +11,11 @@
         "channel": "web_form",
         "value": "https://www.192.com/c01/new-request",
         "basis": "verified"
+      },
+      {
+        "channel": "email",
+        "value": "feedback@192.com",
+        "basis": "sourced"
       }
     ],
     "verification_notes": "Official UK people-search directory with a self-service removal form. Read via the official removal page and third-party guides on 2026-12-27. Procedure documented, NOT tested by Unveil (no live submission made). Removal covers the listing; suppression file kept to prevent re-listing from refreshed sources. One form per name+address; up to five further inhabitants at same address per form.",
@@ -77,6 +82,14 @@
         "source_url": "",
         "source_license": "",
         "checked_at": "2026-12-27"
+      },
+      {
+        "field_name": "email_channel",
+        "basis": "sourced",
+        "summary": "M6 research (2026-12-29, docs/research/m6-broker-procedures.md §2): Privacy Notice §5 documents email removal as first-class — 'Anyone can have their details removed from 192.com free of charge, using our online removal form or by contacting us by email or post.' The published address is feedback@192.com (Privacy Notice §5; Terms & Conditions §16 'Complaints'; official contact page 'Additional Contact Details'). Removals: 'almost all records within 2 working days'; a suppression file prevents re-publication from refreshed supplier data. The notice documents retention of 'removal requests made by email' (6–6.5 years).",
+        "source_url": "https://www.192.com/misc/privacy-policy",
+        "source_license": "Official privacy notice (factual reference)",
+        "checked_at": "2026-12-29"
       }
     ]
   }
