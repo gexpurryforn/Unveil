@@ -160,11 +160,11 @@
 **Interfaces:**
 - Produces: `whitepages` record: `submission_channels` += `{"channel": "email", "value": "privacyrequest@whitepages.com", "basis": "sourced"}`; `privacy_email` corrected `support@whitepages.com` → `privacyrequest@whitepages.com` (official consumer-rights page: privacy requests go to privacyrequest@; support@ is marketing-unsub per Data Policy); new fact(s) with source_url + checked_at 2026-12-29 + basis. `192-com` record: += `{"channel": "email", "value": "feedback@192.com", "basis": "sourced"}` + fact citing Privacy Notice §5 + T&C §16. `truecaller` record: add a fact recording the nuance (unlisting web form is reCAPTCHA-gated ⇒ manual-assist; support@truecaller.com is a documented *assistance* contact, not a documented unlisting submission channel). `beenverified`/`truthfinder`: append dated facts/notes from the 2026-12-29 official reads (BeenVerified: search→select→verification-link→confirmation-email, ~24h; TruthFinder: PeopleConnect suppression center, name+DOB+verifiable phone/email, "a few days"). All edits keep `last_verified_at`/`next_review_at` semantics; channel `basis` values must pass the registry validator.
 
-- [ ] **Step 1: Write failing tests** — import both seed files into a fresh registry: whitepages has an email channel == privacyrequest@whitepages.com and `privacy_email` == privacyrequest@; 192-com has email channel feedback@192.com; every channel entry has basis ∈ allowed; every new fact has checked_at + source_url; importing twice is idempotent (second run created=0).
-- [ ] **Step 2: Run — FAIL.**
-- [ ] **Step 3: Edit the JSON records.**
-- [ ] **Step 4: Run — PASS** + `manage.py import_seed` twice locally (idempotent) + full suite green.
-- [ ] **Step 5: Commit** `feat(m6): seed records — whitepages/192-com email channels, privacy_email fix, dated provenance facts`.
+- [x] **Step 1: Write failing tests** — import both seed files into a fresh registry: whitepages has an email channel == privacyrequest@whitepages.com and `privacy_email` == privacyrequest@; 192-com has email channel feedback@192.com; every channel entry has basis ∈ allowed; every new fact has checked_at + source_url; importing twice is idempotent (second run created=0).
+- [x] **Step 2: Run — FAIL.**
+- [x] **Step 3: Edit the JSON records.**
+- [x] **Step 4: Run — PASS** + `manage.py import_seed` twice locally (idempotent) + full suite green.
+- [x] **Step 5: Commit** `feat(m6): seed records — whitepages/192-com email channels, privacy_email fix, dated provenance facts`.
 
 ---
 
