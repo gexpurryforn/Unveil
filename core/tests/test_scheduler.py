@@ -250,5 +250,11 @@ class FailJobThreadedAtomicityTests(TransactionTestCase):
             t.start()
         for t in threads:
             t.join(timeout=60)
+        # Give PostgreSQL a moment to release connections before teardown
+        # (avoids "database is being accessed by other users" on DROP DATABASE).
+        import time
+        time.sleep(0.5)
+        # Close the main thread's connection too.
+        connection.close()
         job = ScheduledJob.objects.get(pk=pk_box["pk"])
         self.assertEqual(job.attempts, threads_count)
