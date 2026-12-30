@@ -91,7 +91,7 @@ def discovery_run_handler(job):
         job.complete()
     except Exception as exc:
         logger.exception("discovery_run failed for job %s", job.pk)
-        job.fail("transient", str(exc)[:200])
+        job.fail("transient", _redacted_error(exc))
 
 
 @register_handler("submission_send")
@@ -134,7 +134,7 @@ def submission_send_handler(job):
         result = adapter.submit(req, plan, approval=None)
     except Exception as exc:
         logger.exception("submission_send failed for job %s", job.pk)
-        job.fail("transient", str(exc)[:200])
+        job.fail("transient", _redacted_error(exc))
         return
 
     if result.ok:
@@ -768,7 +768,7 @@ def discovery_recheck_handler(job):
         job.complete()
     except Exception as exc:
         logger.exception("discovery_recheck failed for job %s", job.pk)
-        job.fail("transient", str(exc)[:200])
+        job.fail("transient", _redacted_error(exc))
 
 
 def dispatch(job):

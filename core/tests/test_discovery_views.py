@@ -28,7 +28,7 @@ class DiscoveryViewTests(TestCase):
             scan=self.scan,
             source="broker-registry",
             source_type="people_search",
-            identifier_matched="synthetic",
+
             match_value="Synthetic Person",
             confidence="sourced",
             evidence="Listed in broker registry.",
@@ -119,7 +119,7 @@ class DiscoveryViewTests(TestCase):
             scan=other_scan,
             source="broker-registry",
             source_type="people_search",
-            identifier_matched="x",
+
             match_value="x",
             confidence="sourced",
             evidence="e",

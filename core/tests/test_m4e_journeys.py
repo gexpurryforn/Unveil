@@ -167,12 +167,12 @@ class DiscoveryJourneyTests(TestCase):
         )
         DiscoveryFinding.objects.create(
             scan=scan, source="Example Broker (fictional)", source_type="broker",
-            identifier_matched="synthetic@example.invalid", match_value="synthetic@example.invalid",
+            match_value="synthetic@example.invalid",
             confidence="unverified", evidence="candidate match only",
         )
         DiscoveryFinding.objects.create(
             scan=scan, source="Primary Registry", source_type="registry",
-            identifier_matched="synthetic@example.invalid", match_value="synthetic@example.invalid",
+            match_value="synthetic@example.invalid",
             confidence="verified", evidence="confirmed against primary source",
         )
         response = self.client.get(reverse("discovery-scan-detail-html", args=[scan.pk]))
@@ -189,7 +189,7 @@ class DiscoveryJourneyTests(TestCase):
         )
         finding = DiscoveryFinding.objects.create(
             scan=scan, source="Example Broker (fictional)", source_type="broker",
-            identifier_matched="synthetic@example.invalid", match_value="synthetic@example.invalid",
+            match_value="synthetic@example.invalid",
             confidence="unverified", evidence="candidate only",
         )
         response = self.client.post(

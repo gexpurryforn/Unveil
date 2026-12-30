@@ -218,12 +218,20 @@ def scan_list(request):
 @require_http_methods(["GET"])
 def scan_detail(request, pk):
     scan = get_object_or_404(DiscoveryScan, pk=pk, user=request.user)
+    # M9 V-1: findings no longer carry the plaintext identifier (the
+    # column was removed); the API keeps the `identifier_matched` key,
+    # sourced once from the scan's encrypted value. Pre-M5 hash-only
+    # scans have no recoverable value — reported as "" honestly.
+    try:
+        scan_identifier = scan.get_identifier_value()
+    except Exception:
+        scan_identifier = ""
     findings = [
         {
             "id": f.pk,
             "source": f.source,
             "source_type": f.source_type,
-            "identifier_matched": f.identifier_matched,
+            "identifier_matched": scan_identifier,
             "match_value": f.match_value,
             "confidence": f.confidence,
             "evidence": f.evidence,

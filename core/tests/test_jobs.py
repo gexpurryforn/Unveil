@@ -246,6 +246,76 @@ class JobHandlerTests(TestCase):
         self.assertEqual(req.submission_attempts.count(), 0)
         self.assertEqual(req.state, "APPROVED")
 
+    def test_discovery_run_handler_last_error_redacted(self):
+        # M9 V-3: handler exception text can carry server data; stored
+        # last_error keeps only the exception class name (the project's
+        # own _redacted_error contract, applied consistently).
+        from unittest import mock
+
+        from core.discovery.engine import DiscoveryEngine
+
+        scan = self.make_scan()
+        job = ScheduledJob.objects.create(
+            job_type="discovery_run",
+            payload={"scan_id": scan.pk},
+            dedupe_key="job:discovery:redact",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        with mock.patch.object(
+            DiscoveryEngine,
+            "_execute_into",
+            side_effect=RuntimeError("marker-secret smtp text"),
+        ):
+            discovery_run_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+        self.assertNotIn("marker-secret", job.last_error)
+        self.assertTrue(job.last_error.endswith("RuntimeError"))
+
+    def test_submission_send_handler_last_error_redacted(self):
+        from unittest import mock
+
+        req = self.make_request("APPROVED", "email")
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:redact",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        boom = mock.Mock()
+        boom.submit.side_effect = RuntimeError("marker-secret adapter text")
+        with mock.patch("core.jobs.adapter_for", return_value=boom):
+            submission_send_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+        self.assertNotIn("marker-secret", job.last_error)
+        self.assertTrue(job.last_error.endswith("RuntimeError"))
+
+    def test_discovery_recheck_handler_last_error_redacted(self):
+        from unittest import mock
+
+        from core.discovery.engine import DiscoveryEngine
+
+        scan = self.make_scan()
+        job = ScheduledJob.objects.create(
+            job_type="discovery_recheck",
+            payload={"scan_id": scan.pk},
+            dedupe_key="job:recheck:redact",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        with mock.patch.object(
+            DiscoveryEngine,
+            "_execute_into",
+            side_effect=RuntimeError("marker-secret rescan text"),
+        ):
+            discovery_recheck_handler(job)
+        job.refresh_from_db()
+        self.assertNotIn("marker-secret", job.last_error)
+        self.assertTrue(job.last_error.endswith("RuntimeError"))
+
     def test_unknown_job_type_fails_permanent(self):
         job = ScheduledJob.objects.create(
             job_type="no_such_type",

@@ -237,8 +237,10 @@ class AuditEvent(models.Model):
 class DiscoveryScan(models.Model):
     """One discovery scan run: identifier-led candidate discovery.
 
-    The identifier value is stored only as a salted hash; plaintext
-    identifiers are never persisted (see core/discovery/engine.py).
+    The identifier value is stored only as an encrypted value (owner-AAD)
+    and a keyed HMAC hash for dedup (M9 V-2: the pre-M9 unsalted SHA-256
+    was dictionary-recoverable); plaintext identifiers are never
+    persisted (see core/discovery/engine.py).
     """
 
     IDENTIFIER_TYPE_CHOICES = [
@@ -345,7 +347,9 @@ class DiscoveryFinding(models.Model):
     )
     source = models.CharField(max_length=128)
     source_type = models.CharField(max_length=64)
-    identifier_matched = models.CharField(max_length=128)
+    # M9 V-1: the former `identifier_matched` column (plaintext scan
+    # identifier, duplicated on every finding) was removed — readers use
+    # scan.get_identifier_value() (encrypted, owner-AAD).
     match_value = models.CharField(max_length=255)
     confidence = models.CharField(max_length=16, choices=CONFIDENCE_CHOICES)
     evidence = models.TextField(blank=True)
