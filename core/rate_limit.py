@@ -533,6 +533,52 @@ def get_password_reset_limit() -> RateLimitConfig:
     )
 
 
+def get_password_change_limit() -> RateLimitConfig:
+    """Per-user limit for password-change POSTs.
+
+    A session-holding attacker (stolen session) could otherwise grind
+    password changes or hammer the endpoint; keyed per-user so shared
+    networks never cause false positives.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_PASSWORD_CHANGE_PER_HOUR", 10),
+        window_seconds=3600,
+        key_prefix="rl:password_change",
+        block_message="Too many password change attempts. Please try again later.",
+    )
+
+
+def get_password_reset_confirm_limit() -> RateLimitConfig:
+    """Per-IP limit for password-reset confirm POSTs.
+
+    Keyed per-IP (the request is anonymous by nature) and checked before
+    token validation, so the 429 is identical for valid and invalid links
+    — no account or token existence leaks through the throttle.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int(
+            "UNVEIL_RATE_LIMIT_PASSWORD_RESET_CONFIRM_PER_HOUR", 5
+        ),
+        window_seconds=3600,
+        key_prefix="rl:password_reset_confirm",
+        block_message="Too many password reset attempts. Please try again later.",
+    )
+
+
+def get_account_delete_limit() -> RateLimitConfig:
+    """Per-user limit for account-deletion POSTs.
+
+    Bounded per-user: a compromised session must not be able to grind the
+    deletion endpoint, and throttled requests never change account state.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_ACCOUNT_DELETE_PER_HOUR", 5),
+        window_seconds=3600,
+        key_prefix="rl:account_delete",
+        block_message="Too many account deletion attempts. Please try again later.",
+    )
+
+
 def get_scan_limit() -> RateLimitConfig:
     """Per-user discovery scan rate limit."""
     return RateLimitConfig(

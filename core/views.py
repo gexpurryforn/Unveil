@@ -34,6 +34,7 @@ from .rate_limit import (
     _limited_response,
     check_job_limits,
     check_rate_limit,
+    get_account_delete_limit,
     get_removal_request_limit,
     get_scan_limit,
     get_signup_limit,
@@ -151,6 +152,7 @@ class SignupView(UserPassesTestMixin, CreateView):
 
 
 @login_required
+@rate_limit_view(get_account_delete_limit)
 def delete_account(request):
     if request.method == "POST":
         if request.user.check_password(request.POST.get("password", "")):

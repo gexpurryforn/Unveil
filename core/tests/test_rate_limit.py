@@ -41,6 +41,7 @@ from core.rate_limit import (
     check_resource_limits,
     get_client_ip,
     get_rate_limiter,
+    reset_rate_limit_state,
     set_rate_limiter,
 )
 
@@ -437,6 +438,205 @@ class PasswordResetRateLimitTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
+# Endpoint: password change (per-user)
+# ---------------------------------------------------------------------------
+
+
+class PasswordChangeRateLimitTests(TestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user("alice", password="pw-alice-123")
+        self.bob = User.objects.create_user("bob", password="pw-bob-12345")
+        self.client.force_login(self.alice)
+        self.url = reverse("password_change")
+        self.bad_post = {
+            "old_password": "wrong-old",
+            "new_password1": "new-pass-12345",
+            "new_password2": "new-pass-12345",
+        }
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_PASSWORD_CHANGE_PER_HOUR": "3"})
+    def test_password_change_blocked_after_limit(self):
+        # GET (the form) is never limited.
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        # 3 POST attempts pass the limiter (each fails password validation
+        # and re-renders the form with 200 — that is the view's own logic).
+        for _ in range(3):
+            response = self.client.post(self.url, self.bad_post)
+            self.assertEqual(response.status_code, 200)
+        # 4th POST is throttled before the view runs.
+        response = self.client.post(self.url, self.bad_post)
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Retry-After", response)
+        self.assertEqual(response["X-RateLimit-Remaining"], "0")
+        # The form page itself stays usable after exhaustion.
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_PASSWORD_CHANGE_PER_HOUR": "2"})
+    def test_password_change_limit_is_per_user(self):
+        for _ in range(2):
+            self.client.post(self.url, self.bad_post)
+        self.assertEqual(self.client.post(self.url, self.bad_post).status_code, 429)
+        # A different account has an independent quota.
+        self.client.force_login(self.bob)
+        response = self.client.post(self.url, self.bad_post)
+        self.assertEqual(response.status_code, 200)
+
+    @override_settings(USE_X_FORWARDED_FOR=True)
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_PASSWORD_CHANGE_PER_HOUR": "2"})
+    def test_xff_spoofing_does_not_bypass_per_user_limit(self):
+        # Per-user keys ignore the client IP entirely: rotating a forged
+        # X-Forwarded-For must not reset the quota.
+        for _ in range(2):
+            self.client.post(self.url, self.bad_post, HTTP_X_FORWARDED_FOR="9.9.9.9")
+        response = self.client.post(
+            self.url, self.bad_post, HTTP_X_FORWARDED_FOR="8.8.8.8"
+        )
+        self.assertEqual(response.status_code, 429)
+
+
+# ---------------------------------------------------------------------------
+# Endpoint: password-reset confirm (per-IP)
+# ---------------------------------------------------------------------------
+
+
+class PasswordResetConfirmRateLimitTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("carol", password="pw-carol-123")
+        # Stock Django URL: /accounts/reset/<uidb64>/<token>/
+        self.invalid_url = reverse(
+            "password_reset_confirm", kwargs={"uidb64": "MQ", "token": "bad-token"}
+        )
+
+    @mock.patch.dict(
+        os.environ, {"UNVEIL_RATE_LIMIT_PASSWORD_RESET_CONFIRM_PER_HOUR": "2"}
+    )
+    def test_confirm_blocked_after_per_ip_limit(self):
+        for _ in range(2):
+            response = self.client.post(
+                self.invalid_url,
+                {"new_password1": "x", "new_password2": "x"},
+            )
+            # Stock view behavior for an invalid link (not a throttle).
+            self.assertNotEqual(response.status_code, 429)
+        response = self.client.post(
+            self.invalid_url, {"new_password1": "x", "new_password2": "x"}
+        )
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Retry-After", response)
+
+    @mock.patch.dict(
+        os.environ, {"UNVEIL_RATE_LIMIT_PASSWORD_RESET_CONFIRM_PER_HOUR": "1"}
+    )
+    def test_429_is_identical_for_valid_and_invalid_tokens(self):
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        valid_url = reverse(
+            "password_reset_confirm",
+            kwargs={
+                "uidb64": urlsafe_base64_encode(force_bytes(self.user.pk)),
+                "token": default_token_generator.make_token(self.user),
+            },
+        )
+        # Exhaust the per-IP quota with an invalid token, then capture 429.
+        self.client.post(self.invalid_url, {"new_password1": "x", "new_password2": "x"})
+        blocked_invalid = self.client.post(
+            self.invalid_url, {"new_password1": "x", "new_password2": "x"}
+        )
+        self.assertEqual(blocked_invalid.status_code, 429)
+
+        # Reset the window and exhaust again, this time with a VALID token.
+        reset_rate_limit_state()
+        self.client.post(valid_url, {"new_password1": "x", "new_password2": "x"})
+        blocked_valid = self.client.post(
+            valid_url, {"new_password1": "x", "new_password2": "x"}
+        )
+        self.assertEqual(blocked_valid.status_code, 429)
+        # Identical throttle response: no account/token existence leak.
+        self.assertEqual(blocked_invalid.json(), blocked_valid.json())
+        self.assertIn("Retry-After", blocked_valid)
+
+
+# ---------------------------------------------------------------------------
+# Endpoint: account deletion (per-user)
+# ---------------------------------------------------------------------------
+
+
+class AccountDeleteRateLimitTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("dave", password="pw-dave-123")
+        self.client.force_login(self.user)
+        self.url = reverse("account-delete")
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_ACCOUNT_DELETE_PER_HOUR": "2"})
+    def test_delete_blocked_after_limit(self):
+        # GET (the confirmation form) is never limited.
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        # Two POST attempts with a wrong password pass the limiter (the
+        # view re-renders the form); the third is throttled before the view.
+        for _ in range(2):
+            response = self.client.post(self.url, {"password": "wrong"})
+            self.assertEqual(response.status_code, 200)
+        response = self.client.post(self.url, {"password": "wrong"})
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Retry-After", response)
+        # Throttled requests never delete anything.
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+        # The form page itself stays usable after exhaustion.
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_ACCOUNT_DELETE_PER_HOUR": "2"})
+    def test_delete_limit_is_per_user(self):
+        for _ in range(2):
+            self.client.post(self.url, {"password": "wrong"})
+        self.assertEqual(self.client.post(self.url, {"password": "wrong"}).status_code, 429)
+        other = User.objects.create_user("erin", password="pw-erin-123")
+        self.client.force_login(other)
+        response = self.client.post(self.url, {"password": "wrong"})
+        self.assertEqual(response.status_code, 200)
+
+
+# ---------------------------------------------------------------------------
+# Endpoint: mailbox OAuth callback (per-user, shared mailbox-connect budget)
+# ---------------------------------------------------------------------------
+
+
+class MailboxOAuthCallbackRateLimitTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("frank", password="pw-frank-12")
+        self.client.force_login(self.user)
+        self.url = reverse("mailbox-oauth-callback", args=["gmail"])
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR": "2"})
+    def test_callback_blocked_after_limit(self):
+        # No session blob: the view redirects with a generic error, but
+        # every GET still consumes the shared mailbox-connect budget.
+        for _ in range(2):
+            response = self.client.get(self.url)
+            self.assertEqual(response.status_code, 302)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Retry-After", response)
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR": "2"})
+    def test_start_route_unaffected_for_other_users(self):
+        # Exhaust frank's budget via the callback...
+        for _ in range(3):
+            self.client.get(self.url)
+        self.assertEqual(self.client.get(self.url).status_code, 429)
+        # ...another account's start route still reaches the view (404 for
+        # an unconfigured provider — not a 429), proving per-user isolation.
+        other = User.objects.create_user("grace", password="pw-grace-12")
+        self.client.force_login(other)
+        response = self.client.post(
+            reverse("mailbox-oauth-start", args=["gmail"]),
+            {"email": "grace@example.invalid"},
+        )
+        self.assertNotEqual(response.status_code, 429)
+
+
+# ---------------------------------------------------------------------------
 # Endpoint: discovery scans (per-user)
 # ---------------------------------------------------------------------------
 
@@ -641,6 +841,13 @@ class DatabaseRateLimiterTests(TestCase):
     def setUp(self):
         self.clock = FakeDateTimeClock()
         self.limiter = DatabaseRateLimiter(clock=self.clock)
+
+    def test_default_limiter_is_database_backed(self):
+        # Binding M7 constraint: enforcement must be shared, never
+        # in-memory-only. After the runner's per-test reset the global
+        # limiter must be the database-backed implementation.
+        reset_rate_limit_state()
+        self.assertIsInstance(get_rate_limiter(), DatabaseRateLimiter)
 
     def test_threshold_boundary(self):
         self.assertTrue(self.limiter.is_limited("k", 3, 3600).allowed)
