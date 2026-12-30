@@ -13,6 +13,7 @@ from django.utils import timezone
 from core.letters import build_deletion_email
 from core.lifecycle import transition
 from core.models import RemovalRequest
+from core.rate_limit import consume_email_budget
 
 
 class Command(BaseCommand):
@@ -119,6 +120,16 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"  #{req.pk} {req.broker.name}: "
                 f"no disclosable identity fields, skipping"
+            )
+            return False
+        # M7 outbound email budget: the CLI path bypasses the adapter, so
+        # it must consume the SAME per-user + global budget before any
+        # SMTP I/O. Exhausted: skip with no send and no SENT transition —
+        # the request stays APPROVED for a later window.
+        if not consume_email_budget(req.profile.owner_id):
+            self.stdout.write(
+                f"  #{req.pk} {req.broker.name}: "
+                f"email budget exhausted, skipping"
             )
             return False
         subject, body = build_deletion_email(

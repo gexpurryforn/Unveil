@@ -3,7 +3,10 @@
 Uses Django's locmem email backend so no real mail is ever sent.
 """
 
+import os
 from datetime import timedelta
+from io import StringIO
+from unittest import mock
 
 from django.core import mail
 from django.core.management import call_command
@@ -171,3 +174,23 @@ class SendRemovalPreviewTests(TestCase):
         future.save()
         call_command("send_removal", "--confirm")
         self.assertEqual(len(mail.outbox), 0)
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR": "1"})
+    def test_send_one_skips_when_email_budget_exhausted(self):
+        from core.rate_limit import consume_email_budget
+
+        # Spend the window's single slot before the command runs (the CLI
+        # path bypasses the adapter, so it must call the same helper).
+        self.assertTrue(consume_email_budget(self.user.pk))
+
+        req = self.make_request(approve=True)
+        req.next_action_at = self.t0 - timedelta(days=1)
+        req.save()
+        out = StringIO()
+        call_command("send_removal", "--confirm", stdout=out)
+
+        # No mail, no SENT transition: the request stays APPROVED.
+        self.assertEqual(len(mail.outbox), 0)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+        self.assertIn("budget", out.getvalue().lower())

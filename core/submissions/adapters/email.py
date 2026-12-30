@@ -16,6 +16,7 @@ from django.db import transaction
 from core.letters import build_deletion_email
 from core.lifecycle import transition
 from core.models import SubmissionAttempt
+from core.rate_limit import consume_email_budget
 
 from ..base import DisclosurePlan, ErrorClass, SubmissionResult, SubmissionAdapter
 from ..registry import register
@@ -137,6 +138,20 @@ class EmailSubmissionAdapter(SubmissionAdapter):
                     error_class=ErrorClass.PERMANENT,
                     delivery_ref=None,
                     evidence={"reason": "no disclosable fields in payload"},
+                    retryable=False,
+                )
+
+            # M7 outbound email budget: checked before the idempotency row
+            # and any SMTP I/O, so an exhausted window leaves NO state —
+            # no attempt row, no send, no lifecycle transition. The job
+            # completes terminally (PERMANENT, never a retry storm) and the
+            # request stays APPROVED for a later window (spec §5/§7).
+            if not consume_email_budget(req.profile.owner_id):
+                return SubmissionResult(
+                    ok=False,
+                    error_class=ErrorClass.PERMANENT,
+                    delivery_ref=None,
+                    evidence={"reason": "email budget exhausted"},
                     retryable=False,
                 )
 

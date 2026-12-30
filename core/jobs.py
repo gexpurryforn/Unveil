@@ -324,6 +324,43 @@ def _poll_connection(job):
         job.complete()
         return
 
+    # -- per-user poll budget (M7) ------------------------------------------
+    # Checked before credentials or any IMAP I/O: an over-budget poll
+    # touches nothing (no vault read, no connection, no mail) and is
+    # deferred to the window reset instead of being dropped, so inbound
+    # mail is delayed, never lost. The operator (legacy) branch has no
+    # per-user budget — it is a single shared mailbox, bounded elsewhere.
+    from core.rate_limit import get_mailbox_poll_limit, get_rate_limiter, user_limit_key
+
+    poll_config = get_mailbox_poll_limit()
+    poll_result = get_rate_limiter().is_limited(
+        user_limit_key(poll_config, connection.user_id),
+        poll_config.max_requests,
+        poll_config.window_seconds,
+    )
+    if not poll_result.allowed:
+        # reset_at is epoch seconds (limiter window end); schedule the
+        # successor there so the deferred poll runs in the next window.
+        seconds_until_reset = max(
+            1.0, poll_result.reset_at - timezone.now().timestamp()
+        )
+        run_at = timezone.now() + timedelta(seconds=seconds_until_reset)
+        from core.mail.pipeline import enqueue_mailbox_poll
+
+        enqueue_mailbox_poll(
+            connection,
+            run_at=run_at,
+            dedupe_key=f"mailpoll:{connection.pk}:{run_at:%Y%m%d%H%M}",
+            exclude_job=job,
+        )
+        logger.info(
+            "email_poll job %s: poll budget exhausted; deferred to %s",
+            job.pk,
+            run_at.isoformat(),
+        )
+        job.complete()
+        return
+
     # -- credentials (decryption + OAuth refresh) ---------------------------
     try:
         secret_value = connection.get_secret()

@@ -24,12 +24,14 @@ from django.test import RequestFactory, TestCase, TransactionTestCase, override_
 from django.urls import reverse
 from django.utils import timezone
 
+from core import jobs
 from core import rate_limit as rl
 from core.rate_limit import DatabaseRateLimiter
 from core.models import (
     Broker,
     IdentityProfile,
     Jurisdiction,
+    MailboxConnection,
     RateLimitEntry,
     RemovalRequest,
     ScheduledJob,
@@ -788,6 +790,100 @@ class RemovalRequestRateLimitTests(TestCase):
             reverse("removal-request-authorize", args=[req3.pk]), {"confirm": "yes"}
         )
         self.assertEqual(response.status_code, 429)
+
+
+# ---------------------------------------------------------------------------
+# Resource: mailbox polling budget (per-user)
+# ---------------------------------------------------------------------------
+
+
+class MailboxPollBudgetTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user("poll-budget", password="x")
+        self.conn = MailboxConnection.objects.create(
+            user=self.owner,
+            provider=MailboxConnection.Provider.GENERIC,
+            email_address="poll-budget@mail.invalid",
+            auth_method=MailboxConnection.AuthMethod.APP_PASSWORD,
+            imap_host="127.0.0.1",
+            imap_port=1993,
+        )
+        self.conn.set_secret("synthetic-password")
+        self.conn.save(update_fields=["secret"])
+        self.job = ScheduledJob.objects.create(
+            job_type="email_poll",
+            payload={"connection_id": self.conn.pk},
+            dedupe_key=f"testjob:{uuid.uuid4().hex}",
+            run_at=timezone.now(),
+            owner=self.owner,
+        )
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_MAILBOX_POLL_PER_HOUR": "1"})
+    def test_over_budget_poll_skips_and_reschedules_at_window_end(self):
+        # Spend the window's single allowed poll, using the same key
+        # schema the handler uses (rl:mailbox_poll:user:<id>).
+        rl.get_rate_limiter().is_limited(
+            f"rl:mailbox_poll:user:{self.owner.pk}", 1, 3600
+        )
+
+        build_client = mock.Mock()
+        with mock.patch.object(jobs, "_build_client", build_client):
+            jobs.email_poll_handler(self.job)
+
+        # Over budget: no IMAP client built, no pipeline, no mail touched.
+        build_client.assert_not_called()
+        # The job completes (not failed) and exactly one successor waits.
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, ScheduledJob.Status.DONE)
+        pending = ScheduledJob.objects.filter(
+            job_type="email_poll",
+            status=ScheduledJob.Status.PENDING,
+            payload__connection_id=self.conn.pk,
+        )
+        self.assertEqual(pending.count(), 1)
+        successor = pending.get()
+        # Re-enqueued at the window reset (>50 min out), not the normal
+        # 15-minute poll interval: the poll is deferred, never dropped.
+        self.assertGreater(
+            successor.run_at, timezone.now() + datetime.timedelta(minutes=50)
+        )
+
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_MAILBOX_POLL_PER_HOUR": "1"})
+    def test_poll_budget_is_per_user(self):
+        # A second account's poll is unaffected by the first account's spend.
+        rl.get_rate_limiter().is_limited(
+            f"rl:mailbox_poll:user:{self.owner.pk}", 1, 3600
+        )
+        other = User.objects.create_user("poll-budget-2", password="x")
+        other_conn = MailboxConnection.objects.create(
+            user=other,
+            provider=MailboxConnection.Provider.GENERIC,
+            email_address="poll-budget-2@mail.invalid",
+            auth_method=MailboxConnection.AuthMethod.APP_PASSWORD,
+            imap_host="127.0.0.1",
+            imap_port=1993,
+        )
+        other_conn.set_secret("synthetic-password")
+        other_conn.save(update_fields=["secret"])
+        other_job = ScheduledJob.objects.create(
+            job_type="email_poll",
+            payload={"connection_id": other_conn.pk},
+            dedupe_key=f"testjob:{uuid.uuid4().hex}",
+            run_at=timezone.now(),
+            owner=other,
+        )
+        build_client = mock.Mock()
+        with mock.patch.object(jobs, "_build_client", build_client):
+            # Connection refused path: the poll runs (budget available) and
+            # fails transiently at connect — that is the point: the other
+            # user's budget was NOT consumed by the first user.
+            build_client.return_value.connect.side_effect = OSError("refused")
+            jobs.email_poll_handler(other_job)
+        build_client.assert_called_once()
+        other_job.refresh_from_db()
+        # Not DONE: the budget-skip path completes the job without polling,
+        # so a transient-retry status proves the poll actually ran.
+        self.assertNotEqual(other_job.status, ScheduledJob.Status.DONE)
 
 
 # ---------------------------------------------------------------------------

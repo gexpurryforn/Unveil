@@ -1,17 +1,20 @@
 """Rate limiting and abuse prevention for Unveil.
 
 Provides configurable rate limiting for anonymous and authenticated endpoints,
-resource protection, and job scheduling limits. All limits are configurable
-via environment variables with sensible defaults.
+resource protection, outbound email budgets, and job scheduling limits. All
+limits are configurable via environment variables with sensible defaults.
 
-Privacy: Rate limit state is ephemeral (in-memory with TTL), contains no
-sensitive identity data, and does not persist IP addresses beyond the window.
-IP addresses are hashed before being used as rate limit keys.
+Privacy: Rate limit state contains no sensitive identity data. Keys use
+hashed IPs or opaque ids — never raw IPs, usernames, or message contents —
+and counters expire with their window.
 
-Architecture: Single-instance deployments use the in-memory RateLimiter.
-For multi-instance deployments, a shared backend (e.g., Redis) can be
-plugged in by replacing get_rate_limiter() — the interface is defined by
-RateLimiter.is_limited().
+Architecture: enforcement is DATABASE-BACKED by default (``DatabaseRateLimiter``
+over the ``RateLimitEntry`` table, SQLite in development / PostgreSQL in
+production), so every worker and process enforces the same counters — there is
+no in-memory-only default that silently fails across workers. The in-memory
+``RateLimiter`` remains available as an explicit opt-in for single-instance
+operators via ``set_rate_limiter()``. Enforcement fails closed: if the
+database is unavailable, requests are blocked rather than silently admitted.
 """
 
 import datetime
@@ -230,9 +233,13 @@ class DatabaseRateLimiter:
     application processes and threads enforce the same counters -- no Redis,
     no in-memory state that silently diverges across workers.
 
-    ``is_limited`` is atomic: ``select_for_update`` inside a transaction
-    serializes concurrent checks on the same key. It is a fixed-window
-    counter: the first request in a window resets the row, later requests
+    ``is_limited`` is atomic: the whole check runs inside
+    ``transaction.atomic()``, the fixed-window row is created under the
+    unique-key constraint (concurrent creates collide and retry against
+    the winner) and updated in place, so concurrent checks on the same
+    key serialize on that row's write lock — on SQLite and PostgreSQL
+    alike — and never lose an increment. It is a fixed-window counter:
+    the first request in a window resets the row, later requests
     increment it. Up to ``max_requests`` pass per window; at most
     ``2 * max_requests`` can pass across a window boundary -- a documented,
     honest trade-off for a single row per key (a sliding window would need
@@ -479,7 +486,7 @@ def check_rate_limit(
     """
     if user_id:
         # Authenticated: per-user limit (not IP-based)
-        key = f"{config.key_prefix}:user:{user_id}"
+        key = user_limit_key(config, user_id)
     else:
         # Anonymous: per-IP limit (hashed)
         ip = get_client_ip(request)
@@ -487,6 +494,15 @@ def check_rate_limit(
 
     limiter = get_rate_limiter()
     return limiter.is_limited(key, config.max_requests, config.window_seconds)
+
+
+def user_limit_key(config: RateLimitConfig, user_id: int) -> str:
+    """Per-user key for a config: ``<prefix>:user:<id>``.
+
+    Single source of truth for the key schema (check_rate_limit and the
+    job/scheduler paths that have no request object share it).
+    """
+    return f"{config.key_prefix}:user:{user_id}"
 
 
 # ---------------------------------------------------------------------------
@@ -577,6 +593,81 @@ def get_account_delete_limit() -> RateLimitConfig:
         key_prefix="rl:account_delete",
         block_message="Too many account deletion attempts. Please try again later.",
     )
+
+
+def get_mailbox_poll_limit() -> RateLimitConfig:
+    """Per-user mailbox-poll budget (polls per hour).
+
+    Checked inside the ``email_poll`` job handler: an over-budget poll is
+    deferred to the next window (re-enqueued at reset), never dropped, so
+    no inbound mail is lost — only delayed. Bounds IMAP traffic per
+    account so one mailbox cannot flood the provider or the scheduler.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_MAILBOX_POLL_PER_HOUR", 24),
+        window_seconds=3600,
+        key_prefix="rl:mailbox_poll",
+        block_message="Mailbox poll budget exhausted. Please try again later.",
+    )
+
+
+def get_email_limit_per_user() -> RateLimitConfig:
+    """Per-user outbound email budget (send attempts per hour).
+
+    A compromised account must not be able to spend other users' relay
+    capacity. Checked by BOTH send paths (scheduler adapter and the
+    ``send_removal`` CLI) before any SMTP I/O.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR", 20),
+        window_seconds=3600,
+        key_prefix="rl:email",
+        block_message="Email budget exhausted. Please try again later.",
+    )
+
+
+def get_email_limit_global() -> RateLimitConfig:
+    """Global outbound email budget (send attempts per hour, all users).
+
+    Protects the operator's SMTP relay from becoming a spam source no
+    matter how many accounts are compromised. Keyed as a single global
+    counter (``rl:email:global``), not per-IP or per-user.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_EMAIL_GLOBAL_PER_HOUR", 100),
+        window_seconds=3600,
+        key_prefix="rl:email",
+        block_message="Email budget exhausted. Please try again later.",
+    )
+
+
+def consume_email_budget(user_id: int) -> bool:
+    """Consume one outbound-email slot for ``user_id`` (M7).
+
+    Per-user budget first (a compromised account cannot drain the shared
+    one), then the global relay budget. Both counters record send
+    *attempts*: a send that fails after this call still consumed its
+    slot — conservative against SMTP-relay abuse.
+
+    Returns True when the send may proceed; False when either budget is
+    exhausted. The caller MUST NOT send on False, and must not treat the
+    block as a delivery failure (no attempt row, no state change).
+    """
+    per_user = get_email_limit_per_user()
+    if not get_rate_limiter().is_limited(
+        user_limit_key(per_user, user_id),
+        per_user.max_requests,
+        per_user.window_seconds,
+    ).allowed:
+        return False
+    global_cfg = get_email_limit_global()
+    if not get_rate_limiter().is_limited(
+        f"{global_cfg.key_prefix}:global",
+        global_cfg.max_requests,
+        global_cfg.window_seconds,
+    ).allowed:
+        return False
+    return True
 
 
 def get_scan_limit() -> RateLimitConfig:
