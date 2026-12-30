@@ -1,4 +1,4 @@
-"""Session-security tests (M9, whole-system review).
+"""Session- and deletion-lifecycle security tests (M9, whole-system review).
 
 Pins the session-invalidation properties the integrated app relies on:
 
@@ -21,8 +21,18 @@ from django.contrib.auth.tokens import default_token_generator
 from django.contrib.sessions.models import Session
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
+
+from core.models import (
+    Broker,
+    IdentityProfile,
+    InboundMessage,
+    Jurisdiction,
+    MailboxConnection,
+    RemovalRequest,
+)
 
 LOGIN_URL = "/accounts/login/"
 
@@ -148,3 +158,109 @@ class AccountDeletionSessionCleanupTests(TestCase):
         self.assertEqual(len(remaining), 1)
         anon_key = anon.session.session_key
         self.assertIn(anon_key, remaining)
+
+
+class AccountDeletionInboundCleanupTests(TestCase):
+    """M9 V-4: account deletion must not orphan InboundMessage rows.
+
+    Both InboundMessage FKs are SET_NULL, so the user cascade would
+    leave classification + redacted-snippet rows behind forever (they
+    can carry PII beyond the email/phone redaction). Deletion removes
+    the user's messages explicitly — and only the user's: other users'
+    messages and legacy operator-path messages (both FKs NULL) survive.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            "orphan-user", password="orphan-pass-123"
+        )
+        self.other = User.objects.create_user(
+            "orphan-other", password="other-pass-123"
+        )
+        self.profile = IdentityProfile.objects.create(
+            owner=self.user, label="Main"
+        )
+        self.broker = Broker.objects.create(
+            slug="orphan-broker",
+            name="Orphan Broker",
+            submission_channels=[
+                {
+                    "channel": "email",
+                    "value": "privacy@orphan.invalid",
+                    "basis": "sourced",
+                }
+            ],
+        )
+        self.jurisdiction = Jurisdiction.objects.create(
+            code="OR",
+            name="Orphanland",
+            law_name="Orphan Data Law",
+            deadline_days=30,
+            deadline_unit="calendar",
+        )
+        self.conn = MailboxConnection.objects.create(
+            user=self.user,
+            provider=MailboxConnection.Provider.GENERIC,
+            email_address="orphan@example.invalid",
+            auth_method=MailboxConnection.AuthMethod.APP_PASSWORD,
+        )
+        self.req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=self.broker,
+            jurisdiction=self.jurisdiction,
+            channel="email",
+            state="APPROVED",
+        )
+        self.req.approved_at = timezone.now()
+        self.req.approved_by = self.user
+        self.req.save()
+        # User's messages: one via connection, one via removal request.
+        InboundMessage.objects.create(
+            mailbox_connection=self.conn,
+            classification="processing",
+            confidence="high",
+            snippet="user-one-conn-snippet",
+        )
+        InboundMessage.objects.create(
+            removal_request=self.req,
+            classification="auto_ack",
+            confidence="medium",
+            snippet="user-one-req-snippet",
+        )
+        # Another user's message: must survive.
+        other_conn = MailboxConnection.objects.create(
+            user=self.other,
+            provider=MailboxConnection.Provider.GENERIC,
+            email_address="other@example.invalid",
+            auth_method=MailboxConnection.AuthMethod.APP_PASSWORD,
+        )
+        InboundMessage.objects.create(
+            mailbox_connection=other_conn,
+            classification="processing",
+            confidence="high",
+            snippet="user-two-snippet",
+        )
+        # Legacy operator-path message (both FKs NULL): must survive.
+        InboundMessage.objects.create(
+            classification="ambiguous",
+            confidence="low",
+            snippet="legacy-operator-snippet",
+        )
+        self.client.force_login(self.user)
+
+    def test_account_deletion_removes_user_inbound_messages(self):
+        resp = self.client.post(
+            reverse("account-delete"), {"password": "orphan-pass-123"}
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        remaining = set(
+            InboundMessage.objects.values_list("snippet", flat=True)
+        )
+        # The deleted user's messages are gone — no orphans.
+        self.assertNotIn("user-one-conn-snippet", remaining)
+        self.assertNotIn("user-one-req-snippet", remaining)
+        # Other users' and legacy operator messages survive.
+        self.assertEqual(
+            remaining, {"user-two-snippet", "legacy-operator-snippet"}
+        )

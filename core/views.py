@@ -24,6 +24,7 @@ from .models import (
     DiscoveryScan,
     Exposure,
     IdentityProfile,
+    InboundMessage,
     Jurisdiction,
     RemovalRequest,
     ScheduledJob,
@@ -159,6 +160,16 @@ def delete_account(request):
         if request.user.check_password(request.POST.get("password", "")):
             user = request.user
             record_event(user, "account.delete", "User", user.pk, {})
+            # M9 (V-4): remove the user's inbound messages BEFORE the
+            # cascade — both FKs are SET_NULL, so without this the
+            # classification/snippet rows would survive forever as orphans
+            # (snippets can carry PII beyond the email/phone redaction).
+            # User-scoped: other users' and legacy operator-path messages
+            # (both FKs NULL) are never matched.
+            InboundMessage.objects.filter(
+                Q(mailbox_connection__user=user)
+                | Q(removal_request__profile__owner=user)
+            ).delete()
             # M9 (V-8): actively remove the user's session rows BEFORE the
             # cascade — no residual session data referencing a deleted user
             # may survive (anonymous sessions are never matched). The
