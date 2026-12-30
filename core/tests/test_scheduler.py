@@ -203,12 +203,24 @@ class FailJobAtomicityTests(TestCase):
             run_at=timezone.now(),
             status=ScheduledJob.Status.RUNNING,
         )
+        # PostgreSQL: worker threads use their OWN connections (MVCC).
+        # Under TransactionTestCase the main connection can carry an open
+        # transaction from fixture flushing — without an explicit commit
+        # the row is invisible to the workers and every fail_job would
+        # early-return on a missing row (observed: attempts stayed 0).
+        connection.commit()
         threads_count = 16
         barrier = threading.Barrier(threads_count)
 
         def fail_once():
-            barrier.wait()
-            ScheduledJob.fail_job(job.pk, "transient", "race probe")
+            try:
+                barrier.wait()
+                ScheduledJob.fail_job(job.pk, "transient", "race probe")
+            finally:
+                # Release this thread's connection before teardown:
+                # lingering worker connections make DROP DATABASE fail
+                # with ObjectInUse on PostgreSQL.
+                connection.close()
 
         threads = [
             threading.Thread(target=fail_once)
