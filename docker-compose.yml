@@ -1,27 +1,46 @@
+# Shared environment for the web and scheduler services (M9 S-4): both
+# processes talk to the same database — rate-limit counters and job
+# claims are database-backed and safe across processes by design (M5/M7).
+x-unveil-env: &unveil-env
+  UNVEIL_ENV: "prod"
+  UNVEIL_SECRET_KEY: "${UNVEIL_SECRET_KEY:?set UNVEIL_SECRET_KEY in .env}"
+  UNVEIL_MASTER_KEY: "${UNVEIL_MASTER_KEY:?set UNVEIL_MASTER_KEY in .env}"
+  UNVEIL_ALLOWED_HOSTS: "${UNVEIL_ALLOWED_HOSTS:-localhost}"
+  DATABASE_URL: "sqlite:////app/instance/db.sqlite3"
+  # Optional (M8 mailbox integration): OAuth client credentials for
+  # Gmail/Outlook mailbox connections. Empty = feature hidden for that
+  # provider. See docs/research/m8-imap-research.md.
+  UNVEIL_OAUTH_GOOGLE_CLIENT_ID: "${UNVEIL_OAUTH_GOOGLE_CLIENT_ID:-}"
+  UNVEIL_OAUTH_GOOGLE_CLIENT_SECRET: "${UNVEIL_OAUTH_GOOGLE_CLIENT_SECRET:-}"
+  UNVEIL_OAUTH_MICROSOFT_CLIENT_ID: "${UNVEIL_OAUTH_MICROSOFT_CLIENT_ID:-}"
+  UNVEIL_OAUTH_MICROSOFT_CLIENT_SECRET: "${UNVEIL_OAUTH_MICROSOFT_CLIENT_SECRET:-}"
+  UNVEIL_MAIL_POLL_INTERVAL_MINUTES: "${UNVEIL_MAIL_POLL_INTERVAL_MINUTES:-15}"
+
 services:
   app:
     build: .
     ports:
       - "127.0.0.1:8000:8000"
-    environment:
-      UNVEIL_ENV: "prod"
-      UNVEIL_SECRET_KEY: "${UNVEIL_SECRET_KEY:?set UNVEIL_SECRET_KEY in .env}"
-      UNVEIL_MASTER_KEY: "${UNVEIL_MASTER_KEY:?set UNVEIL_MASTER_KEY in .env}"
-      UNVEIL_ALLOWED_HOSTS: "${UNVEIL_ALLOWED_HOSTS:-localhost}"
-      DATABASE_URL: "sqlite:////app/instance/db.sqlite3"
-      # Optional (M8 mailbox integration): OAuth client credentials for
-      # Gmail/Outlook mailbox connections. Empty = feature hidden for that
-      # provider. See docs/research/m8-imap-research.md.
-      UNVEIL_OAUTH_GOOGLE_CLIENT_ID: "${UNVEIL_OAUTH_GOOGLE_CLIENT_ID:-}"
-      UNVEIL_OAUTH_GOOGLE_CLIENT_SECRET: "${UNVEIL_OAUTH_GOOGLE_CLIENT_SECRET:-}"
-      UNVEIL_OAUTH_MICROSOFT_CLIENT_ID: "${UNVEIL_OAUTH_MICROSOFT_CLIENT_ID:-}"
-      UNVEIL_OAUTH_MICROSOFT_CLIENT_SECRET: "${UNVEIL_OAUTH_MICROSOFT_CLIENT_SECRET:-}"
-      UNVEIL_MAIL_POLL_INTERVAL_MINUTES: "${UNVEIL_MAIL_POLL_INTERVAL_MINUTES:-15}"
+    environment: *unveil-env
+    volumes:
+      - unveil-data:/app/instance
+
+  # M9 S-4 (R2): the scheduler runs independently of web workers —
+  # scheduled automation (deadline reminders, mailbox polls, submission
+  # sends, discovery re-checks) is driven by `manage.py tick`. Starts
+  # only after the web service is healthy (migrated + seeded); no ports.
+  scheduler:
+    build: .
+    depends_on:
+      app:
+        condition: service_healthy
+    environment: *unveil-env
+    command: ["sh", "-c", "exec python manage.py tick --interval 60"]
     volumes:
       - unveil-data:/app/instance
 
   # Optional PostgreSQL for larger/hosted installs. NOTE: starting the
-  # db service alone does NOT switch the app — also change the app's
+  # db service alone does NOT switch the app — also change the shared
   # DATABASE_URL above to postgres://unveil:***@db:5432/unveil.
   #   docker compose --profile postgres up
   db:
