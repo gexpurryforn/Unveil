@@ -41,6 +41,7 @@ from .rate_limit import (
     get_submission_limit,
     rate_limit_view,
 )
+from .session_security import delete_user_sessions
 
 
 def healthz(request):
@@ -158,6 +159,11 @@ def delete_account(request):
         if request.user.check_password(request.POST.get("password", "")):
             user = request.user
             record_event(user, "account.delete", "User", user.pk, {})
+            # M9 (V-8): actively remove the user's session rows BEFORE the
+            # cascade — no residual session data referencing a deleted user
+            # may survive (anonymous sessions are never matched). The
+            # subsequent logout() flush is then a no-op on the removed row.
+            delete_user_sessions(user)
             user.delete()
             logout(request)
             return redirect("signup")
