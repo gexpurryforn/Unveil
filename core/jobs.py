@@ -341,17 +341,27 @@ def _poll_connection(job):
     if not poll_result.allowed:
         # reset_at is epoch seconds (limiter window end); schedule the
         # successor there so the deferred poll runs in the next window.
+        # (A degraded limiter — fail-closed — lands here too: defer, never
+        # touch IMAP, never drop the chain.)
         seconds_until_reset = max(
             1.0, poll_result.reset_at - timezone.now().timestamp()
         )
         run_at = timezone.now() + timedelta(seconds=seconds_until_reset)
-        from core.mail.pipeline import enqueue_mailbox_poll
-
-        enqueue_mailbox_poll(
-            connection,
+        # Create the successor directly with a deterministic per-window
+        # dedupe key instead of the guarded enqueue (M7 review F5): the
+        # guard returns False when ANY pending/running poll exists —
+        # including a concurrent handler taking this same deferral path,
+        # where BOTH handlers would see each other and complete with no
+        # successor, silently dropping the chain. create_dedupe is
+        # idempotent on the unique key, so racing handlers (and
+        # cross-generation deferrals in the same minute) converge on
+        # exactly one successor. Deferred, never dropped.
+        ScheduledJob.objects.create_dedupe(
+            job_type="email_poll",
+            payload={"connection_id": connection.pk},
+            dedupe_key=f"mailpoll:{connection.pk}:defer:{run_at:%Y%m%d%H%M}",
             run_at=run_at,
-            dedupe_key=f"mailpoll:{connection.pk}:{run_at:%Y%m%d%H%M}",
-            exclude_job=job,
+            owner=connection.user,
         )
         logger.info(
             "email_poll job %s: poll budget exhausted; deferred to %s",

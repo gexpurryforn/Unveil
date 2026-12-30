@@ -66,12 +66,19 @@ class RateLimitConfig:
 
 @dataclass(frozen=True)
 class RateLimitResult:
-    """Result of a rate limit check."""
+    """Result of a rate limit check.
+
+    ``degraded`` marks a fail-closed enforcement error (the limiter's own
+    database failed): the request must not proceed, but callers can tell
+    this apart from genuine exhaustion and retry instead of dropping work
+    (M7 review F3).
+    """
 
     allowed: bool
     remaining: int
     reset_at: float
     limit: int
+    degraded: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -234,16 +241,19 @@ class DatabaseRateLimiter:
     no in-memory state that silently diverges across workers.
 
     ``is_limited`` is atomic: the whole check runs inside
-    ``transaction.atomic()``, the fixed-window row is created under the
-    unique-key constraint (concurrent creates collide and retry against
-    the winner) and updated in place, so concurrent checks on the same
-    key serialize on that row's write lock — on SQLite and PostgreSQL
-    alike — and never lose an increment. It is a fixed-window counter:
-    the first request in a window resets the row, later requests
-    increment it. Up to ``max_requests`` pass per window; at most
-    ``2 * max_requests`` can pass across a window boundary -- a documented,
-    honest trade-off for a single row per key (a sliding window would need
-    one row per request, an unbounded write load under flood).
+    ``transaction.atomic()``, the row is read under
+    ``select_for_update()`` (compiled to ``SELECT ... FOR UPDATE`` on
+    PostgreSQL, silently omitted on SQLite where write serialization plus
+    the retry loop provide the same guarantee — M7 review F1), and the
+    fixed-window row is created under the unique-key constraint
+    (concurrent creates collide and retry against the winner) and
+    updated in place — so concurrent checks on the same key never lose an
+    increment on either backend. It is a fixed-window counter: the first
+    request in a window resets the row, later requests increment it. Up
+    to ``max_requests`` pass per window; at most ``2 * max_requests``
+    can pass across a window boundary -- a documented, honest trade-off
+    for a single row per key (a sliding window would need one row per
+    request, an unbounded write load under flood).
 
     On any database error the limiter fails closed: the request is
     blocked, never silently admitted. A create-time row collision under
@@ -315,12 +325,24 @@ class DatabaseRateLimiter:
 
         Returns ``(entry, count_after)``. Called only from ``is_limited``
         (which supplies the window), so the row's window length is known.
+
+        The row is read under ``select_for_update()``: on PostgreSQL
+        (READ COMMITTED) an unlocked read-modify-write loses increments
+        and over-admits at window rollover (M7 review F1, Critical).
+        Django compiles this to ``SELECT ... FOR UPDATE`` on backends
+        with row locks and silently omits it on SQLite, where write
+        serialization plus the caller's retry loop provide the same
+        guarantee — so the fix changes nothing on SQLite and closes the
+        race on PostgreSQL.
         """
         window_start = now - window
         with transaction.atomic():
-            try:
-                entry = RateLimitEntry.objects.get(key=key)
-            except RateLimitEntry.DoesNotExist:
+            entry = (
+                RateLimitEntry.objects.select_for_update()
+                .filter(key=key)
+                .first()
+            )
+            if entry is None:
                 try:
                     entry = RateLimitEntry.objects.create(
                         key=key, count=1, window_start=now,
@@ -329,35 +351,45 @@ class DatabaseRateLimiter:
                     # Another transaction created the row first: retry.
                     raise
                 return entry, 1
+            if entry.window_start <= window_start:
+                # Window expired: start a fresh window at this request.
+                entry.count = 1
+                entry.window_start = now
             else:
-                if entry.window_start <= window_start:
-                    # Window expired: start a fresh window at this request.
-                    entry.count = 1
-                    entry.window_start = now
-                else:
-                    entry.count += 1
-                entry.save(
-                    update_fields=["count", "window_start", "updated_at"]
-                )
-                return entry, entry.count
+                entry.count += 1
+            entry.save(
+                update_fields=["count", "window_start", "updated_at"]
+            )
+            return entry, entry.count
 
     # ---- advisory counters (failed-login counting, probes) ----------------
 
     def record(self, key: str, when=None, window_seconds: int = 3600) -> None:
         """Record one event (e.g. a failed login) in the current window.
 
-        Advisory only: never blocks. The default one-hour window matches
-        every current tier (all tier windows are an hour); callers that need
-        another window should use ``is_limited`` instead.
+        Advisory only: never blocks, and never raises (M7 review F8) —
+        it feeds the ``user_login_failed`` signal, where an exception
+        would turn a failed login into a 500. Any database error type is
+        swallowed after the retry budget. The default one-hour window
+        matches every current tier (all tier windows are an hour);
+        callers that need another window should use ``is_limited``.
         """
         now = when if when is not None else self._clock()
         window = datetime.timedelta(seconds=window_seconds)
-        for _ in range(self.MAX_RETRIES):
+        for attempt in range(self.MAX_RETRIES):
             try:
                 self._bump(key, now, window)
                 return
-            except IntegrityError:
+            except (IntegrityError, OperationalError):
+                if attempt + 1 < self.MAX_RETRIES:
+                    time.sleep(0.005)
                 continue
+            except Exception as exc:  # noqa: BLE001 - advisory contract
+                logger.warning(
+                    "rate-limit record failed (advisory, not counted): %s",
+                    type(exc).__name__,
+                )
+                return
         # Retries exhausted: the count is advisory, so give up silently.
 
     def is_exceeded(
@@ -641,33 +673,79 @@ def get_email_limit_global() -> RateLimitConfig:
     )
 
 
-def consume_email_budget(user_id: int) -> bool:
-    """Consume one outbound-email slot for ``user_id`` (M7).
+# Email-budget states (M7). Exhaustion is terminal for the window; a
+# degraded limiter is a fail-closed enforcement error and must be
+# retried, never mistaken for exhaustion (M7 review F3).
+BUDGET_OK = "ok"
+BUDGET_EXHAUSTED = "exhausted"
+BUDGET_DEGRADED = "degraded"
+
+
+def email_budget_state(user_id: int) -> str:
+    """Check/consume one outbound-email slot for ``user_id`` (M7).
 
     Per-user budget first (a compromised account cannot drain the shared
     one), then the global relay budget. Both counters record send
     *attempts*: a send that fails after this call still consumed its
     slot — conservative against SMTP-relay abuse.
 
-    Returns True when the send may proceed; False when either budget is
-    exhausted. The caller MUST NOT send on False, and must not treat the
-    block as a delivery failure (no attempt row, no state change).
+    Returns ``BUDGET_OK`` when the send may proceed, ``BUDGET_EXHAUSTED``
+    when either budget is spent, or ``BUDGET_DEGRADED`` when the limiter
+    itself failed. The caller MUST NOT send on anything but ``BUDGET_OK``
+    (fail closed), must not treat an exhaustion block as a delivery
+    failure (no attempt row, no state change), and should retry later on
+    ``BUDGET_DEGRADED`` instead of dropping the work (M7 review F3).
+
+    Both checks run in one transaction: when the global budget denies,
+    the per-user increment is rolled back, so a global outage cannot
+    burn the caller's own quota (M7 review F4). With the opt-in in-memory
+    limiter there is no transaction to roll back, so the per-user slot is
+    consumed there (single-instance opt-in; documented).
     """
+    limiter = get_rate_limiter()
     per_user = get_email_limit_per_user()
-    if not get_rate_limiter().is_limited(
-        user_limit_key(per_user, user_id),
-        per_user.max_requests,
-        per_user.window_seconds,
-    ).allowed:
-        return False
     global_cfg = get_email_limit_global()
-    if not get_rate_limiter().is_limited(
-        f"{global_cfg.key_prefix}:global",
-        global_cfg.max_requests,
-        global_cfg.window_seconds,
-    ).allowed:
-        return False
-    return True
+    try:
+        with transaction.atomic():
+            per_user_result = limiter.is_limited(
+                user_limit_key(per_user, user_id),
+                per_user.max_requests,
+                per_user.window_seconds,
+            )
+            if not per_user_result.allowed:
+                # The attempt counts against the user's own window.
+                if per_user_result.degraded:
+                    return BUDGET_DEGRADED
+                return BUDGET_EXHAUSTED
+            global_result = limiter.is_limited(
+                f"{global_cfg.key_prefix}:global",
+                global_cfg.max_requests,
+                global_cfg.window_seconds,
+            )
+            if not global_result.allowed:
+                # F4: this attempt never happened from the caller's
+                # perspective — undo the per-user increment so a global
+                # budget outage cannot self-starve the user.
+                transaction.set_rollback(True)
+                if global_result.degraded:
+                    return BUDGET_DEGRADED
+                return BUDGET_EXHAUSTED
+    except Exception as exc:  # noqa: BLE001 - fail closed, never raise
+        logger.warning(
+            "email budget check failed (fail-closed): %s", type(exc).__name__
+        )
+        return BUDGET_DEGRADED
+    return BUDGET_OK
+
+
+def consume_email_budget(user_id: int) -> bool:
+    """True when one outbound-email slot was consumed (``BUDGET_OK``).
+
+    Convenience wrapper over ``email_budget_state`` for callers that only
+    need allow/deny; callers that must distinguish exhaustion from a
+    degraded (retryable) limiter should call ``email_budget_state``.
+    """
+    return email_budget_state(user_id) == BUDGET_OK
 
 
 def get_scan_limit() -> RateLimitConfig:

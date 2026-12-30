@@ -5,9 +5,12 @@ single atomic conditional UPDATE, so exactly one worker executes each job.
 Use --once for cron/systemd/Task Scheduler; --interval for long-running
 operation. ``tick`` is optional for manual operation (use
 ``send_removal --confirm`` for operator-triggered sends) but required for
-scheduled automation (reminders, re-checks, polls).
+scheduled automation (reminders, re-checks, polls). Every pass also
+prunes stale rate-limit rows (M7 review F2) so attacker-rotated keys
+cannot grow the rate-limit table without bound.
 """
 
+import logging
 import time
 
 from django.core.management.base import BaseCommand
@@ -15,6 +18,14 @@ from django.utils import timezone
 
 from core.jobs import dispatch
 from core.models import ScheduledJob
+
+logger = logging.getLogger(__name__)
+
+# Rate-limit rows older than this are pruned on every pass. Every tier
+# window is <= 1h, so nothing this old can still affect enforcement; the
+# generous age keeps pruning cheap (one indexed DELETE) while bounding
+# table growth from IP-rotation / username-grinding key floods.
+RATE_LIMIT_PRUNE_AGE_SECONDS = 86_400
 
 
 class Command(BaseCommand):
@@ -63,6 +74,7 @@ class Command(BaseCommand):
         )
 
         while True:
+            self._prune_rate_limits()
             claimed = ScheduledJob.claim_jobs(
                 worker_id, batch=max_jobs, job_type=job_type
             )
@@ -74,6 +86,25 @@ class Command(BaseCommand):
             if once:
                 break
             time.sleep(interval)
+
+    @staticmethod
+    def _prune_rate_limits() -> None:
+        """Prune stale rate-limit rows; never blocks job dispatch.
+
+        Maintenance, not enforcement (M7 review F2): a prune failure is
+        logged and skipped — enforcement itself still fails closed on
+        database errors; stopping the scheduler would be worse.
+        """
+        from core.rate_limit import get_rate_limiter
+
+        try:
+            get_rate_limiter().cleanup(
+                max_age_seconds=RATE_LIMIT_PRUNE_AGE_SECONDS
+            )
+        except Exception as exc:  # noqa: BLE001 - maintenance must not stop tick
+            logger.warning(
+                "rate-limit cleanup failed: %s", type(exc).__name__
+            )
 
     @staticmethod
     def _default_worker_id():

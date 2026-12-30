@@ -24,6 +24,7 @@ from core.jobs import (
     HANDLERS,
     dispatch,
 )
+from core.rate_limit import DatabaseRateLimiter, RateLimitResult
 
 
 @override_settings(
@@ -211,6 +212,39 @@ class JobHandlerTests(TestCase):
         submission_send_handler(job)
         job.refresh_from_db()
         self.assertEqual(job.status, ScheduledJob.Status.CANCELLED)
+
+    def test_submission_send_degraded_budget_retries_not_completes(self):
+        # F3 (fresh review): when the rate limiter itself is unavailable
+        # (fail-closed), the send job must RETRY with backoff — never
+        # complete terminally, which would silently drop an authorized
+        # send. Exhaustion (a different state) stays terminal; see
+        # test_submissions_email.
+        from unittest import mock
+
+        req = self.make_request("APPROVED", "email")
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:degraded",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        degraded = RateLimitResult(
+            allowed=False, remaining=0, reset_at=0.0, limit=1, degraded=True
+        )
+        with mock.patch.object(
+            DatabaseRateLimiter, "is_limited", return_value=degraded
+        ):
+            submission_send_handler(job)
+        job.refresh_from_db()
+        req.refresh_from_db()
+        # Transient failure: job re-queued with backoff, not DONE.
+        self.assertNotEqual(job.status, ScheduledJob.Status.DONE)
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+        # No send, no attempt, no transition.
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(req.submission_attempts.count(), 0)
+        self.assertEqual(req.state, "APPROVED")
 
     def test_unknown_job_type_fails_permanent(self):
         job = ScheduledJob.objects.create(

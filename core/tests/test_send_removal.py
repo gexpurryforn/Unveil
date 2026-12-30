@@ -20,6 +20,7 @@ from core.models import (
     Jurisdiction,
     RemovalRequest,
 )
+from core.rate_limit import DatabaseRateLimiter, RateLimitResult
 
 LOCMEM = {"default": "django.core.mail.backends.locmem.EmailBackend"}
 
@@ -194,3 +195,23 @@ class SendRemovalPreviewTests(TestCase):
         req.refresh_from_db()
         self.assertEqual(req.state, "APPROVED")
         self.assertIn("budget", out.getvalue().lower())
+
+    def test_send_one_skips_when_limiter_unavailable(self):
+        # F3 (fresh review): a fail-closed limiter error must still skip
+        # (never send unthrottled), but the message must say the limiter
+        # is unavailable — not pretend the budget ran out.
+        degraded = RateLimitResult(
+            allowed=False, remaining=0, reset_at=0.0, limit=1, degraded=True
+        )
+        req = self.make_request(approve=True)
+        req.next_action_at = self.t0 - timedelta(days=1)
+        req.save()
+        out = StringIO()
+        with mock.patch.object(
+            DatabaseRateLimiter, "is_limited", return_value=degraded
+        ):
+            call_command("send_removal", "--confirm", stdout=out)
+        self.assertEqual(len(mail.outbox), 0)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+        self.assertIn("unavailable", out.getvalue().lower())

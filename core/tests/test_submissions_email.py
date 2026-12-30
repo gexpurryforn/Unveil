@@ -18,7 +18,12 @@ from core.models import (
     RemovalRequest,
     SubmissionAttempt,
 )
-from core.rate_limit import consume_email_budget, get_rate_limiter
+from core.rate_limit import (
+    DatabaseRateLimiter,
+    RateLimitResult,
+    consume_email_budget,
+    get_rate_limiter,
+)
 from core.submissions.adapters.email import EmailSubmissionAdapter
 from core.submissions.base import DisclosurePlan, ErrorClass
 
@@ -250,6 +255,30 @@ class EmailSubmissionAdapterTests(TestCase):
             get_rate_limiter().peek(f"rl:email:user:{self.user.pk}", 3600), 1
         )
         self.assertEqual(get_rate_limiter().peek("rl:email:global", 3600), 1)
+
+    def test_degraded_budget_is_transient_retryable_without_state_change(self):
+        # F3 (fresh review): a fail-closed limiter error is NOT budget
+        # exhaustion — it must be TRANSIENT/retryable so a transient DB
+        # blip never permanently drops an authorized send (exhaustion
+        # stays terminal PERMANENT; see the test above).
+        degraded = RateLimitResult(
+            allowed=False, remaining=0, reset_at=0.0, limit=1, degraded=True
+        )
+        adapter = EmailSubmissionAdapter()
+        req = self.make_request("APPROVED")
+        with mock.patch.object(
+            DatabaseRateLimiter, "is_limited", return_value=degraded
+        ):
+            result = adapter.submit(req, self.plan, approval=self.user)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error_class, ErrorClass.TRANSIENT)
+        self.assertTrue(result.retryable)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(
+            SubmissionAttempt.objects.filter(removal_request=req).count(), 0
+        )
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")

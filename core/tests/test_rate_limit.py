@@ -19,6 +19,7 @@ import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.db import IntegrityError, OperationalError, transaction
 from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -37,10 +38,15 @@ from core.models import (
     ScheduledJob,
 )
 from core.rate_limit import (
+    BUDGET_DEGRADED,
+    BUDGET_EXHAUSTED,
+    BUDGET_OK,
     RateLimitConfig,
+    RateLimitResult,
     RateLimiter,
     check_rate_limit,
     check_resource_limits,
+    email_budget_state,
     get_client_ip,
     get_rate_limiter,
     reset_rate_limit_state,
@@ -886,6 +892,67 @@ class MailboxPollBudgetTests(TestCase):
         self.assertNotEqual(other_job.status, ScheduledJob.Status.DONE)
 
 
+    @mock.patch.dict(os.environ, {"UNVEIL_RATE_LIMIT_MAILBOX_POLL_PER_HOUR": "1"})
+    def test_deferral_race_never_drops_the_poll_chain(self):
+        # F5: two handlers for one connection can take the deferral path
+        # at once; the guard may refuse BOTH (each sees the other
+        # running). Both must complete AND a successor must exist — zero
+        # successors would silently drop the poll chain, violating
+        # "deferred, never dropped". Patching the guard to refuse
+        # simulates exactly that race.
+        rl.get_rate_limiter().is_limited(
+            f"rl:mailbox_poll:user:{self.owner.pk}", 1, 3600
+        )
+        job2 = ScheduledJob.objects.create(
+            job_type="email_poll",
+            payload={"connection_id": self.conn.pk},
+            dedupe_key=f"testjob:{uuid.uuid4().hex}",
+            run_at=timezone.now(),
+            owner=self.owner,
+        )
+        with mock.patch(
+            "core.mail.pipeline.enqueue_mailbox_poll", return_value=False
+        ):
+            jobs.email_poll_handler(self.job)
+            jobs.email_poll_handler(job2)
+        self.job.refresh_from_db()
+        job2.refresh_from_db()
+        self.assertEqual(self.job.status, ScheduledJob.Status.DONE)
+        self.assertEqual(job2.status, ScheduledJob.Status.DONE)
+        successor_count = ScheduledJob.objects.filter(
+            job_type="email_poll",
+            status=ScheduledJob.Status.PENDING,
+            payload__connection_id=self.conn.pk,
+        ).count()
+        self.assertGreaterEqual(successor_count, 1)
+
+    def test_degraded_poll_limiter_defers_instead_of_failing(self):
+        # F3: when the limiter itself is unavailable (fail-closed → not
+        # allowed + degraded), the poll must still defer with a successor
+        # — never touch IMAP, never fail the chain.
+        degraded = rl.RateLimitResult(
+            allowed=False,
+            remaining=0,
+            reset_at=timezone.now().timestamp() + 3600,
+            limit=24,
+            degraded=True,
+        )
+        build_client = mock.Mock()
+        with mock.patch.object(rl.DatabaseRateLimiter, "is_limited", return_value=degraded), \
+                mock.patch.object(jobs, "_build_client", build_client):
+            jobs.email_poll_handler(self.job)
+        build_client.assert_not_called()
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, ScheduledJob.Status.DONE)
+        self.assertTrue(
+            ScheduledJob.objects.filter(
+                job_type="email_poll",
+                status=ScheduledJob.Status.PENDING,
+                payload__connection_id=self.conn.pk,
+            ).exists()
+        )
+
+
 # ---------------------------------------------------------------------------
 # Unit: RateLimitEntry model (database-backed rate-limit state)
 # ---------------------------------------------------------------------------
@@ -939,11 +1006,22 @@ class DatabaseRateLimiterTests(TestCase):
         self.limiter = DatabaseRateLimiter(clock=self.clock)
 
     def test_default_limiter_is_database_backed(self):
-        # Binding M7 constraint: enforcement must be shared, never
-        # in-memory-only. After the runner's per-test reset the global
-        # limiter must be the database-backed implementation.
-        reset_rate_limit_state()
-        self.assertIsInstance(get_rate_limiter(), DatabaseRateLimiter)
+        # Binding M7 constraint: the import-time default must be the
+        # shared database-backed limiter (req 1). Deliberately does NOT
+        # call reset_rate_limit_state() — that helper sets the very
+        # answer under test, making the assertion tautological (M7
+        # review F6).
+        self.assertIsInstance(rl._rate_limiter, rl.DatabaseRateLimiter)
+
+    def test_separate_limiter_instances_share_counters(self):
+        # The multi-worker property req 1 really cares about: separate
+        # limiter instances (as separate processes would have) must see
+        # each other's counts through the shared table.
+        key = f"share-{uuid.uuid4().hex}"
+        worker_a = DatabaseRateLimiter()
+        worker_b = DatabaseRateLimiter()
+        self.assertTrue(worker_a.is_limited(key, 1, 3600).allowed)
+        self.assertFalse(worker_b.is_limited(key, 1, 3600).allowed)
 
     def test_threshold_boundary(self):
         self.assertTrue(self.limiter.is_limited("k", 3, 3600).allowed)
@@ -978,10 +1056,13 @@ class DatabaseRateLimiterTests(TestCase):
         self.assertIsNone(self.limiter.peek("old", 3600))
 
     def test_db_error_fails_closed(self):
-        # Enforcement failure must block, never silently admit flood traffic.
+        # Enforcement failure must block, never silently admit flood
+        # traffic. The patch hits the real row-read seam inside _bump's
+        # transaction, so the retry-exhaustion branch is genuinely
+        # exercised (M7 review F1 re-seamed this read to select_for_update).
         with mock.patch.object(
             RateLimitEntry.objects,
-            "get",
+            "select_for_update",
             side_effect=OperationalError("no connection"),
         ):
             result = self.limiter.is_limited("k", 5, 3600)
@@ -989,12 +1070,119 @@ class DatabaseRateLimiterTests(TestCase):
         self.assertEqual(result.remaining, 0)
         self.assertEqual(result.limit, 5)
 
+    def test_bump_reads_row_under_row_lock(self):
+        # F1 (fresh review, Critical): the fixed-window read-modify-write
+        # must read under a row lock. On PostgreSQL (READ COMMITTED) an
+        # unlocked read-then-write loses increments and over-admits at
+        # window rollover. select_for_update() compiles to
+        # SELECT ... FOR UPDATE there and is silently omitted on SQLite
+        # (compiler guards on features.has_select_for_update), where
+        # write serialization + the retry loop carry the same guarantee —
+        # so the seam is correct on both backends.
+        RateLimitEntry.objects.create(
+            key="lock-seam", count=0, window_start=timezone.now()
+        )
+        with mock.patch.object(
+            RateLimitEntry.objects,
+            "select_for_update",
+            wraps=RateLimitEntry.objects.select_for_update,
+        ) as locked_read:
+            result = self.limiter.is_limited("lock-seam", 5, 3600)
+        self.assertTrue(result.allowed)
+        locked_read.assert_called_once()
+
+    def test_record_never_raises_on_db_error(self):
+        # F8: record() feeds the user_login_failed signal; an exception
+        # would turn a failed login into a 500. The advisory contract is
+        # "never blocks, never raises" — any DB error type must be
+        # swallowed after the retry budget (only IntegrityError was).
+        with mock.patch.object(
+            DatabaseRateLimiter, "_bump", side_effect=OperationalError("busy")
+        ):
+            self.limiter.record("acct-advisory")  # must not raise
+        # Nothing was recorded (advisory, failed attempt).
+        self.assertIsNone(self.limiter.peek("acct-advisory", 3600))
+
     def test_state_stores_no_raw_identifiers(self):
-        self.limiter.is_limited("rl:ip:aaaa", 5, 3600)  # key is already opaque
-        self.limiter.record("rl:login_acct:account:bbbb")
+        # F7: exercise the REAL keying path (check_rate_limit →
+        # get_client_ip → _hash_ip), not pre-opaque literals: a raw
+        # source IP from a real request must never reach the table, and
+        # its hashed form must.
+        request = RequestFactory().get("/", REMOTE_ADDR="203.0.113.7")
+        self.assertTrue(check_rate_limit(request, rl.get_signup_limit()).allowed)
+        self.assertTrue(check_rate_limit(request, rl.get_login_limit()).allowed)
         keys = list(RateLimitEntry.objects.values_list("key", flat=True))
-        self.assertNotIn("203.0.113.7", keys)
-        self.assertNotIn("secret-user", keys)
+        self.assertTrue(keys)
+        for key in keys:
+            self.assertNotIn("203.0.113.7", key)
+        self.assertIn(rl._hash_ip("203.0.113.7"), "".join(keys))
+
+
+class EmailBudgetStateTests(TestCase):
+    """M7 review F3/F4: degraded vs exhausted, and no quota waste."""
+
+    def setUp(self):
+        self.user = User.objects.create_user("budget-state", password="x")
+
+    @mock.patch.dict(
+        os.environ,
+        {
+            "UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR": "10",
+            "UNVEIL_RATE_LIMIT_EMAIL_GLOBAL_PER_HOUR": "1",
+        },
+    )
+    def test_global_deny_does_not_burn_per_user_quota(self):
+        # F4: the per-user slot is consumed BEFORE the global check; if
+        # the global budget then denies, that increment must be rolled
+        # back — a global outage must not self-starve the caller.
+        self.assertEqual(email_budget_state(self.user.pk), BUDGET_OK)
+        self.assertEqual(email_budget_state(self.user.pk), BUDGET_EXHAUSTED)
+        self.assertEqual(
+            get_rate_limiter().peek(f"rl:email:user:{self.user.pk}", 3600), 1
+        )
+
+    def test_degraded_limiter_reports_degraded_not_exhausted(self):
+        # F3: a fail-closed enforcement error is NOT budget exhaustion —
+        # callers must be able to retry instead of dropping the work.
+        degraded = RateLimitResult(
+            allowed=False, remaining=0, reset_at=0.0, limit=1, degraded=True
+        )
+        with mock.patch.object(
+            DatabaseRateLimiter, "is_limited", return_value=degraded
+        ):
+            self.assertEqual(email_budget_state(self.user.pk), BUDGET_DEGRADED)
+
+    def test_ok_budget_reports_ok(self):
+        self.assertEqual(email_budget_state(self.user.pk), BUDGET_OK)
+
+
+class RateLimitCleanupTests(TestCase):
+    """M7 review F2: stale rate-limit rows must be pruned in production."""
+
+    def test_tick_prunes_stale_rate_limit_rows(self):
+        # Rows are keyed by bounded key spaces but nothing deleted them
+        # in production: an attacker rotating source IPs (per-IP rows) or
+        # grinding usernames (failed-login rows) could grow the table
+        # without bound. tick must prune windows long over.
+        stale = RateLimitEntry.objects.create(
+            key="prune:stale",
+            count=3,
+            window_start=timezone.now() - datetime.timedelta(hours=25),
+        )
+        fresh = RateLimitEntry.objects.create(
+            key="prune:fresh", count=1, window_start=timezone.now()
+        )
+        call_command("tick", "--once")
+        self.assertFalse(RateLimitEntry.objects.filter(pk=stale.pk).exists())
+        self.assertTrue(RateLimitEntry.objects.filter(pk=fresh.pk).exists())
+
+    def test_tick_survives_cleanup_failure(self):
+        # Cleanup is maintenance, not enforcement: a prune failure must
+        # never stop job dispatch (enforcement itself still fails closed).
+        with mock.patch.object(
+            DatabaseRateLimiter, "cleanup", side_effect=OperationalError("busy")
+        ):
+            call_command("tick", "--once")  # must not raise
 
 
 class DatabaseRateLimiterConcurrencyTests(TransactionTestCase):
