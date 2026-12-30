@@ -36,6 +36,12 @@ services:
         condition: service_healthy
     environment: *unveil-env
     command: ["sh", "-c", "exec python manage.py tick --interval 60"]
+    # The image's HTTP healthcheck probes :8000/healthz — a worker
+    # process has no listener, so the probe would mark a perfectly
+    # healthy tick loop "unhealthy" (found by the CI compose smoke).
+    # Process liveness is tracked by compose as exited/restarting.
+    healthcheck:
+      disable: true
     volumes:
       - unveil-data:/app/instance
 

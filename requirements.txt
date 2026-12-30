@@ -8,7 +8,15 @@ Django==5.2.20
 # previously ran it as root; gunicorn is the standard multi-worker
 # server, and the architecture is multi-worker-safe by design (M5
 # atomic job claims, M7 database-backed rate limits).
+# psycopg (M9 §7): the PostgreSQL driver. Justification: the documented
+# production database (architecture.md: SQLite dev -> PostgreSQL hosted)
+# did not work before M9 — no driver was pinned, so any postgres
+# DATABASE_URL failed at import (found by the new CI postgres job).
+# [binary] wheels avoid build tooling in the image; the driver is only
+# loaded when DATABASE_URL is postgres.
 gunicorn==27.0.1
+psycopg==3.3.11
+psycopg-binary==3.3.11
 pycparser==3.12
 sqlparse==0.6.1
 tzdata==2026.6
