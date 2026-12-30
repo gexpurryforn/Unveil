@@ -206,9 +206,9 @@
 
 ### Task 11: Push, PR, CI, merge
 
-- [ ] **Step 1:** Push `m6-broker-integration`; open PR against `main` (body: summary, evidence, the removed-fabricated-adapters callout, deferred minors, honest labels, blockers).
-- [ ] **Step 2:** Watch CI (test + docker); fix failures; merge `--no-ff` with convention message `Merge branch 'm6-broker-integration' — M6 real broker integrations`; push main.
-- [ ] **Step 3:** Verify `origin/main` == `main`, tree clean, no new tags, no deploy. Final report: shipped, evidence, rulings, deferred minors, blockers.
+- [x] **Step 1:** Push `m6-broker-integration`; open PR against `main` (body: summary, evidence, the removed-fabricated-adapters callout, deferred minors, honest labels, blockers).
+- [x] **Step 2:** Watch CI (test + docker); fix failures; merge `--no-ff` with convention message `Merge branch 'm6-broker-integration' — M6 real broker integrations`; push main.
+- [x] **Step 3:** Verify `origin/main` == `main`, tree clean, no new tags, no deploy. Final report: shipped, evidence, rulings, deferred minors, blockers.
 
 ---
 
