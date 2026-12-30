@@ -17,14 +17,17 @@ import threading
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.db import IntegrityError
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from core import rate_limit as rl
 from core.models import (
     Broker,
     IdentityProfile,
     Jurisdiction,
+    RateLimitEntry,
     RemovalRequest,
     ScheduledJob,
 )
@@ -582,3 +585,30 @@ class RemovalRequestRateLimitTests(TestCase):
             reverse("removal-request-authorize", args=[req3.pk]), {"confirm": "yes"}
         )
         self.assertEqual(response.status_code, 429)
+
+
+# ---------------------------------------------------------------------------
+# Unit: RateLimitEntry model (database-backed rate-limit state)
+# ---------------------------------------------------------------------------
+
+
+class RateLimitEntryModelTests(TestCase):
+    def test_save_and_read(self):
+        entry = RateLimitEntry.objects.create(
+            key="rl:test:user:1",
+            count=3,
+            window_start=timezone.now(),
+        )
+        entry.refresh_from_db()
+        self.assertEqual(entry.key, "rl:test:user:1")
+        self.assertEqual(entry.count, 3)
+        self.assertIsNotNone(entry.updated_at)
+
+    def test_key_is_unique(self):
+        RateLimitEntry.objects.create(
+            key="rl:dup-key", count=1, window_start=timezone.now(),
+        )
+        with self.assertRaises(IntegrityError):
+            RateLimitEntry.objects.create(
+                key="rl:dup-key", count=2, window_start=timezone.now(),
+            )

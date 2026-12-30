@@ -950,3 +950,26 @@ class MailboxConnection(models.Model):
 
     def is_oauth2(self) -> bool:
         return self.auth_method == self.AuthMethod.OAUTH2
+
+
+class RateLimitEntry(models.Model):
+    """One row of shared, database-backed rate-limit state.
+
+    ``count`` requests have been recorded in the window that started at
+    ``window_start``. Rows are updated atomically
+    (``select_for_update`` inside a transaction) so concurrent application
+    processes and threads cannot double-count or lose increments; the
+    first use after a window expiry resets the row. Old rows are removed
+    by ``cleanup()``.
+    """
+
+    key = models.CharField(max_length=200, unique=True)
+    count = models.PositiveIntegerField(default=0)
+    window_start = models.DateTimeField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["key"]
+
+    def __str__(self) -> str:
+        return f"rate limit {self.key}: count={self.count}"
