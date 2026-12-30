@@ -155,6 +155,17 @@ class ExchangeTests(OAuthTestBase):
             self._exchange()
         self.assertEqual(ctx.exception.code, "invalid_response")
 
+    def test_exchange_oversized_response_fails_safely(self):
+        # M9 B-4 (gap fill): the 64 KiB response cap is enforced
+        # end-to-end — a provider (or a hostile/misconfigured endpoint)
+        # sending a huge body must fail with a machine code, never hang
+        # or store a partial token.
+        huge = {"access_token": "x" * (70 * 1024), "expires_in": 3600}
+        self.server.token_responses = [(200, huge)]
+        with self.assertRaises(OAuthError) as ctx:
+            self._exchange()
+        self.assertEqual(ctx.exception.code, "invalid_response")
+
     def test_exchange_missing_access_token(self):
         self.server.token_responses = [(200, {"expires_in": 3600})]
         with self.assertRaises(OAuthError) as ctx:

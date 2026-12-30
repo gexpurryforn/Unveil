@@ -273,11 +273,27 @@ class RealImapClient(ImapClient):
         uids = data[0].split()[:max_messages]
         result = []
         for uid in uids:
+            # M9 B-1: size pre-check BEFORE any download (same pattern as
+            # fetch_body) — a hostile or buggy server's oversized message
+            # must never cross the wire on the legacy path either. A
+            # failing size probe degrades to the download (legacy path is
+            # operator-only and bounded by max_messages).
+            try:
+                typ_size, size_data = self._conn.fetch(uid, "(RFC822.SIZE)")
+                if typ_size == "OK":
+                    match = re.search(
+                        rb"RFC822\.SIZE\s+(\d+)", _fetch_bytes(size_data)
+                    )
+                    if match and int(match.group(1)) > max_size_bytes:
+                        continue
+            except Exception:
+                pass  # probe failure is not fatal; fall through to download
             typ, msg_data = self._conn.fetch(uid, "(RFC822)")
             if typ != "OK":
                 continue
             raw = msg_data[0][1]
             if len(raw) > max_size_bytes:
+                # Defense in depth: the server-reported size may lie.
                 continue
             msg = email.message_from_bytes(raw, policy=default)
             result.append(
