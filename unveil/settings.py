@@ -170,22 +170,35 @@ UNVEIL_HIBP_API_KEY = os.environ.get("UNVEIL_HIBP_API_KEY", "")
 # time, so self-hosters configure them without touching source code. Values
 # below are the built-in defaults; unset means "use the default".
 #
-#   UNVEIL_RATE_LIMIT_SIGNUP_PER_HOUR          (default 5)   signups / IP / hour
-#   UNVEIL_RATE_LIMIT_LOGIN_PER_HOUR           (default 20)  login attempts / IP / hour
-#   UNVEIL_RATE_LIMIT_LOGIN_ACCOUNT_PER_HOUR   (default 10)  FAILED logins / account / hour
-#   UNVEIL_RATE_LIMIT_PASSWORD_RESET_PER_HOUR  (default 3)   resets / IP / hour
-#   UNVEIL_RATE_LIMIT_SCAN_PER_HOUR            (default 10)  discovery scans / user / hour
-#   UNVEIL_RATE_LIMIT_REMOVAL_REQUEST_PER_HOUR (default 10)  removal requests / user / hour
-#   UNVEIL_RATE_LIMIT_SUBMISSION_PER_HOUR      (default 20)  approvals+confirms / user / hour
-#   UNVEIL_RATE_LIMIT_GLOBAL_PER_MINUTE        (default 200) all requests / IP / minute
-#   UNVEIL_MAX_REQUEST_SIZE                    (default 1048576)  request body bytes
-#   UNVEIL_MAX_PENDING_JOBS                    (default 100)      pending jobs / user
-#   UNVEIL_SLOW_REQUEST_SECONDS                (default 10)       log threshold
-#   UNVEIL_USE_X_FORWARDED_FOR                 (default 0)        trust XFF header
+#   UNVEIL_RATE_LIMIT_SIGNUP_PER_HOUR                 (default 5)    signups / IP / hour
+#   UNVEIL_RATE_LIMIT_LOGIN_PER_HOUR                  (default 20)   login attempts / IP / hour
+#   UNVEIL_RATE_LIMIT_LOGIN_ACCOUNT_PER_HOUR          (default 10)   FAILED logins / account / hour
+#   UNVEIL_RATE_LIMIT_PASSWORD_RESET_PER_HOUR         (default 3)    reset emails / IP / hour
+#   UNVEIL_RATE_LIMIT_PASSWORD_RESET_CONFIRM_PER_HOUR (default 5)    reset confirm POSTs / IP / hour
+#   UNVEIL_RATE_LIMIT_PASSWORD_CHANGE_PER_HOUR        (default 10)   password change POSTs / user / hour
+#   UNVEIL_RATE_LIMIT_ACCOUNT_DELETE_PER_HOUR         (default 5)    account deletion POSTs / user / hour
+#   UNVEIL_RATE_LIMIT_SCAN_PER_HOUR                   (default 10)   discovery scans / user / hour
+#   UNVEIL_RATE_LIMIT_REMOVAL_REQUEST_PER_HOUR        (default 10)   removal requests / user / hour
+#   UNVEIL_RATE_LIMIT_SUBMISSION_PER_HOUR             (default 20)   approvals+confirms / user / hour
+#   UNVEIL_RATE_LIMIT_MAILBOX_CONNECT_PER_HOUR        (default 10)   mailbox connect + OAuth / user / hour
+#   UNVEIL_RATE_LIMIT_MAILBOX_POLL_PER_HOUR           (default 24)   mailbox polls / user / hour
+#   UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR         (default 20)   outbound emails / user / hour
+#   UNVEIL_RATE_LIMIT_EMAIL_GLOBAL_PER_HOUR           (default 100)  outbound emails / ALL users / hour
+#   UNVEIL_RATE_LIMIT_GLOBAL_PER_MINUTE               (default 200)  all requests / IP / minute
+#   UNVEIL_MAX_REQUEST_SIZE                           (default 1048576)  request body bytes
+#   UNVEIL_MAX_PENDING_JOBS                           (default 100)  pending jobs / user
+#   UNVEIL_SLOW_REQUEST_SECONDS                       (default 10)   log threshold
+#   UNVEIL_USE_X_FORWARDED_FOR                        (default 0)    trust XFF header
 #
-# No paid infrastructure, Redis, or third-party API is required. The default
-# in-memory limiter is sufficient for a single instance; a shared backend can
-# be plugged in later by replacing core.rate_limit.get_rate_limiter().
+# Enforcement is DATABASE-BACKED by default (M7): counters live in the
+# RateLimitEntry table — SQLite in development, PostgreSQL in production —
+# so every worker and process enforces the same limits. There is no
+# in-memory-only default that silently fails across workers. The in-memory
+# RateLimiter stays available as an explicit single-instance opt-in via
+# core.rate_limit.set_rate_limiter(). If the rate-limit table is
+# unreachable, enforcement FAILS CLOSED (requests are blocked), never
+# silently disabled. No paid infrastructure, Redis, or third-party API is
+# required.
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
