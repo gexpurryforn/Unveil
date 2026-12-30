@@ -138,6 +138,16 @@ SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
 SECURE_HSTS_SECONDS = 63072000 if IS_PROD else 0
 
+# M9 (A-4 ruling): built-in HTTPS enforcement is OPT-IN and requires the
+# reverse proxy to set X-Forwarded-Proto. Enabling SECURE_SSL_REDIRECT
+# without the proxy header would redirect-loop behind a TLS-terminating
+# proxy (Django sees the request as plain http). Unset = the historical
+# behavior: HSTS only, TLS termination is the proxy's responsibility
+# (documented in .env.example + docs/production-readiness.md).
+if os.environ.get("UNVEIL_TRUST_PROXY_SSL", "0") == "1":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+
 # Outbound mail (password reset etc.): SMTP when UNVEIL_EMAIL_HOST is set
 # (or in prod), console backend otherwise. Without SMTP configured,
 # password-reset mail is NOT delivered — see docs/security/threat-model.md.
@@ -148,13 +158,19 @@ elif os.environ.get("UNVEIL_EMAIL_HOST") or IS_PROD:
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 EMAIL_HOST = os.environ.get("UNVEIL_EMAIL_HOST", "localhost")
+# M9 S-5: prod defaults to TLS-on + the 587 submission port — outbound
+# identity letters must not traverse plaintext SMTP unless the operator
+# explicitly opts out. Dev defaults are unchanged (port 25, no TLS:
+# localhost relays). Both remain env-overridable.
+_DEFAULT_EMAIL_PORT = "587" if IS_PROD else "25"
+_DEFAULT_EMAIL_TLS = "1" if IS_PROD else "0"
 try:
-    EMAIL_PORT = int(os.environ.get("UNVEIL_EMAIL_PORT", "25"))
+    EMAIL_PORT = int(os.environ.get("UNVEIL_EMAIL_PORT", _DEFAULT_EMAIL_PORT))
 except ValueError as exc:
     raise RuntimeError("UNVEIL_EMAIL_PORT must be an integer") from exc
 EMAIL_HOST_USER = os.environ.get("UNVEIL_EMAIL_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("UNVEIL_EMAIL_PASSWORD", "")
-EMAIL_USE_TLS = os.environ.get("UNVEIL_EMAIL_USE_TLS", "0") == "1"
+EMAIL_USE_TLS = os.environ.get("UNVEIL_EMAIL_USE_TLS", _DEFAULT_EMAIL_TLS) == "1"
 DEFAULT_FROM_EMAIL = os.environ.get("UNVEIL_EMAIL_FROM", "webmaster@localhost")
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
