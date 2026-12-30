@@ -126,10 +126,21 @@ def submission_send_handler(job):
         job.complete()
         return
 
-    plan = DisclosurePlan(
-        fields=["legal_name", "emails", "phones", "addresses", "date_of_birth"],
-        letter="",
+    # M9 S-1: consume the disclosure plan stamped at authorization time
+    # (populated payload field names; no identity data in the payload).
+    # Legacy jobs (pre-M9, no stamp) fall back to the historical default
+    # — the adapter filters to populated fields either way, so letter
+    # content is unchanged. An explicitly stamped empty list is honored
+    # (the adapter then fails honestly with "no disclosable fields").
+    from core.letters import DEFAULT_DISCLOSURE_FIELDS
+
+    stamped = job.payload.get("disclosure_fields")
+    fields = (
+        list(DEFAULT_DISCLOSURE_FIELDS)
+        if stamped is None
+        else list(stamped)
     )
+    plan = DisclosurePlan(fields=fields, letter="")
     try:
         result = adapter.submit(req, plan, approval=None)
     except Exception as exc:

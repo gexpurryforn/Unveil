@@ -277,6 +277,36 @@ class RemovalRequestJourneyTests(TestCase):
         self.assertEqual(job.status, ScheduledJob.Status.PENDING)
         self.assertEqual(job.dedupe_key, f"submit:{req.pk}:{int(req.approved_at.timestamp())}")
 
+    def test_authorize_stamps_populated_disclosure_fields(self):
+        # M9 S-1: the disclosure plan is derived at AUTHORIZATION time
+        # from the populated payload fields (field names only — no
+        # identity data in the payload) and consumed by the handler; it
+        # is no longer hard-coded at send time.
+        self.profile.set_payload(
+            {
+                "legal_name": "Synthetic Person",
+                "emails": ["synthetic@example.invalid"],
+                "date_of_birth": "1990-01-01",
+            }
+        )
+        self.profile.save()
+        req = RemovalRequest.objects.create(
+            profile=self.profile, broker=self.broker,
+            jurisdiction=self.jurisdiction, state="DRAFT",
+        )
+        response = self.client.post(
+            reverse("removal-request-authorize", args=[req.pk]),
+            {"confirm": "yes"},
+        )
+        self.assertEqual(response.status_code, 302)
+        job = ScheduledJob.objects.get(
+            job_type="submission_send", payload__request_id=req.pk
+        )
+        self.assertEqual(
+            job.payload["disclosure_fields"],
+            ["legal_name", "emails", "date_of_birth"],
+        )
+
     def test_cross_account_removal_isolation(self):
         other = User.objects.create_user("synthetic-removal-other", password="x")
         req = RemovalRequest.objects.create(

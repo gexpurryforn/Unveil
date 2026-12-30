@@ -316,6 +316,59 @@ class JobHandlerTests(TestCase):
         self.assertNotIn("marker-secret", job.last_error)
         self.assertTrue(job.last_error.endswith("RuntimeError"))
 
+    def test_handler_uses_stamped_disclosure_plan(self):
+        # M9 S-1: the handler consumes the plan stamped at authorization
+        # time; a field absent from the stamp is not disclosed even when
+        # populated (letter content is otherwise unchanged — the adapter
+        # already filtered to populated fields).
+        req = self.make_request("APPROVED", "email")
+        self.profile.set_payload(
+            {
+                "legal_name": "Stampy Person",
+                "emails": ["stamp@example.invalid"],
+                "date_of_birth": "1900-02-02",
+            }
+        )
+        self.profile.save()
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={
+                "request_id": req.pk,
+                "disclosure_fields": ["legal_name", "emails"],
+            },
+            dedupe_key="job:submit:stamp",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        self.assertEqual(len(mail.outbox), 1)
+        body = mail.outbox[0].body
+        self.assertIn("Stampy Person", body)
+        self.assertNotIn("1900-02-02", body)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "SENT")
+
+    def test_handler_falls_back_without_stamp(self):
+        # M9 S-1: legacy queued jobs (no stamp) keep the historical
+        # all-populated-fields behavior.
+        req = self.make_request("APPROVED", "email")
+        self.profile.set_payload(
+            {"legal_name": "Legacy Person", "date_of_birth": "1888-08-08"}
+        )
+        self.profile.save()
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:legacy",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        self.assertEqual(len(mail.outbox), 1)
+        body = mail.outbox[0].body
+        self.assertIn("Legacy Person", body)
+        self.assertIn("1888-08-08", body)
+
     def test_unknown_job_type_fails_permanent(self):
         job = ScheduledJob.objects.create(
             job_type="no_such_type",

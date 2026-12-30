@@ -25,6 +25,20 @@ FIELD_LABELS = {
     "date_of_birth": "Date of birth",
 }
 
+# Canonical default disclosure fields (M9 S-1) — the historical
+# scheduler/CLI set; `aliases` is intentionally excluded (never sent
+# via the job path). The plan actually used per send is derived at
+# AUTHORIZATION time from populated payload fields and stamped into
+# the job payload; this tuple is only the fallback for legacy jobs
+# queued before that stamp existed.
+DEFAULT_DISCLOSURE_FIELDS = (
+    "legal_name",
+    "emails",
+    "phones",
+    "addresses",
+    "date_of_birth",
+)
+
 
 def _format_value(key, value):
     if isinstance(value, (list, tuple)):

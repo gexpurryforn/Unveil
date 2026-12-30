@@ -17,6 +17,7 @@ from django.views.generic import CreateView
 
 from .audit import record_event
 from .discovery.engine import DiscoveryEngine
+from .letters import DEFAULT_DISCLOSURE_FIELDS
 from .lifecycle import STATES, transition
 from .models import (
     Broker,
@@ -581,9 +582,23 @@ def removal_request_authorize(request, pk):
             # scheduler (or send_removal --confirm) actually sends it.
             # owner=request.user makes the job count against the per-user
             # pending-job cap and cascade on account deletion.
+            # M9 S-1: the disclosure plan is derived HERE, at authorization
+            # time — the populated payload field NAMES only (no identity
+            # data rides in the job payload). The handler consumes this
+            # stamp; legacy jobs without it fall back to the historical
+            # default.
+            payload = removal_request.profile.get_payload()
+            disclosure_fields = [
+                field
+                for field in DEFAULT_DISCLOSURE_FIELDS
+                if payload.get(field)
+            ]
             ScheduledJob.objects.create_dedupe(
                 job_type="submission_send",
-                payload={"request_id": removal_request.pk},
+                payload={
+                    "request_id": removal_request.pk,
+                    "disclosure_fields": disclosure_fields,
+                },
                 dedupe_key=f"submit:{removal_request.pk}:{int(removal_request.approved_at.timestamp())}",
                 run_at=timezone.now(),
                 owner=request.user,

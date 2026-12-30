@@ -215,3 +215,62 @@ class SendRemovalPreviewTests(TestCase):
         req.refresh_from_db()
         self.assertEqual(req.state, "APPROVED")
         self.assertIn("unavailable", out.getvalue().lower())
+
+    def test_send_one_skips_without_documented_recipient(self):
+        # M9 S-2: privacy_email is display-only (M6 ruling,
+        # adapters/email.py _recipient) — it is NEVER a recipient, even
+        # when it is the only address on file. The CLI mirrors the
+        # adapter: skip honestly, send nothing, no state change.
+        broker = Broker.objects.create(
+            slug="no-value-broker",
+            name="No Value Broker",
+            privacy_email="privacy@novalue.invalid",
+            submission_channels=[
+                {"channel": "email", "value": "", "basis": "sourced"}
+            ],
+        )
+        req = RemovalRequest.objects.create(
+            profile=self.profile,
+            broker=broker,
+            jurisdiction=self.eu,
+            channel="email",
+            state="APPROVED",
+            approved_at=self.t0,
+            approved_by=self.user,
+            next_action_at=self.t0 - timedelta(days=1),
+        )
+        out = StringIO()
+        call_command("send_removal", "--confirm", stdout=out)
+        self.assertEqual(len(mail.outbox), 0)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+        self.assertIn("recipient", out.getvalue().lower())
+
+    def test_approve_request_stamps_owner_actor(self):
+        # M9 S-3: CLI approval records the request owner as actor —
+        # approved_by is stamped and the audit trail is not actor-less.
+        # (Per-operator CLI authentication remains a documented
+        # limitation; the output states the approval is on behalf of the
+        # owner.)
+        from core.models import AuditEvent
+
+        req = self.make_request()  # DRAFT
+        out = StringIO()
+        call_command(
+            "send_removal",
+            "--approve-request",
+            str(req.pk),
+            "--confirm",
+            stdout=out,
+        )
+        req.refresh_from_db()
+        self.assertEqual(req.approved_by, self.user)
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                action="request.transition",
+                target_type="RemovalRequest",
+                target_id=str(req.pk),
+                actor=self.user,
+            ).exists()
+        )
+        self.assertIn("on behalf of", out.getvalue().lower())
