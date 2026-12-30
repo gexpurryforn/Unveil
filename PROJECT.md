@@ -1,11 +1,10 @@
 # PROJECT.md — Unveil persistent context
 
-Last updated: 2026-12-29 (M6 real broker integrations implemented on
-branch m6-broker-integration — broker-specific email workflows plus an
-honest prepared-manual web_form degradation replace the branch's earlier
-fabricated HTTP-adapter approach; M8 mailbox integration and M7 rate
-limiting merged to main). Read this first in any new session; update
-after every meaningful change.
+Last updated: 2026-12-30 (M7 rate limits round 2 — database-backed shared
+limiter with fail-closed enforcement, extended endpoint coverage, mailbox
+poll + outbound email budgets; M6 real broker integrations merged to
+main). Read this first in any new session; update after every meaningful
+change.
 
 ## Mission
 
@@ -219,13 +218,55 @@ default. Not production-ready; no independent audit performed.
   threading mismatch). OAuth/mailbox paths: implemented + synthetically
   tested, NOT live-verified (owner-authorization blocker unchanged).
   Full suite: 435 tests passing; `manage.py check` clean.
+- M7 rate limits & abuse prevention round 2 (2026-12-30,
+  database-backed): replaced the merged in-memory default with
+  `DatabaseRateLimiter` over a new `RateLimitEntry` table (SQLite dev /
+  PostgreSQL prod; one row per key, fixed-window counter, atomic
+  increments with create-collision retry) so every worker and process
+  enforces the same counters — no in-memory-only default that silently
+  fails across workers. Enforcement **fails closed** on rate-limit DB
+  errors (block, never silently admit); the in-memory `RateLimiter`
+  remains an explicit single-instance opt-in via `set_rate_limiter()`.
+  New coverage: password change (10/hr per-user), password-reset confirm
+  (5/hr per-IP, checked before token validation so valid and invalid
+  links get byte-identical 429s), account deletion (5/hr per-user),
+  mailbox OAuth callback (shares the mailbox-connect budget, GET-scoped),
+  mailbox polling budget (24/hr per user — over-budget polls complete
+  without touching credentials/IMAP/mail and re-enqueue at the window
+  reset: deferred, never dropped), and outbound email budgets (20/hr
+  per-user + 100/hr global) consumed by BOTH send paths (scheduler
+  adapter and `send_removal` CLI) before any SMTP I/O — exhaustion is a
+  terminal PERMANENT result with no attempt row, no send, no state
+  change (request stays APPROVED; M6 AMBIGUOUS no-auto-retry untouched).
+  Every limit is env-configurable with documented defaults
+  (`.env.example`, settings comment block); the middleware no longer
+  clobbers view-set `X-RateLimit-*` headers. Privacy: keys stay
+  hashed/opaque — no raw IPs, usernames, or message contents in state or
+  logs. Honest limits: fixed-window counters allow up to 2× the
+  configured limit across a window boundary, and sharing is per single
+  database only — no cross-IP/cross-deployment reputation (deliberately
+  no third-party service). A fresh-context adversarial review found 1
+  Critical + 2 Important + 5 Minor issues, all fixed before merge: row
+  lock on the bump read (PostgreSQL lost-increment race), `tick` pruning
+  of stale rate-limit rows (bounded table growth), degraded-limiter vs
+  exhaustion split (a transient DB blip retries instead of dropping an
+  authorized send), global-budget denial rolling back the per-user
+  increment, race-proof poll-deferral successor, and test-integrity
+  fixes. Implemented + synthetically tested; no live multi-worker
+  deployment test. Full suite: 583 tests passing;
+  `manage.py check` clean. Docs: `docs/security/rate-limiting-threat-model.md`,
+  `docs/superpowers/specs/2026-12-30-m7-rate-limits-design.md`. Still
+  pre-release; not production ready.
 
 ## Outstanding tasks
 
 Roadmap (`docs/roadmap.md`): M3 email removal loop (command done;
 live broker testing blocked pending your own authorized identity —
 see Known issues) → M4 discovery/verification → M5 broker coverage &
-workflow readiness (done) → M6 monitoring → M7 hardening/release.
+workflow readiness (done) → M6 monitoring (done) → M7 hardening
+(rate-limiting done; MFA, backup/retention automation, i18n, security
+review, Publik HQ prep, v0.1.0 release remain) → M8 mailbox (done,
+live-verify blocked).
 
 ## Known issues
 
@@ -248,8 +289,10 @@ workflow readiness (done) → M6 monitoring → M7 hardening/release.
   table); public holidays otherwise unmodeled — computed dates can
   differ around holidays (limitation in seed).
 - Pre-release limitations are enumerated in
-  `docs/security/threat-model.md` (no throttling/MFA, SMTP-dependent
-  reset mail, dev-grade Docker server, etc.). Not production ready.
+  `docs/security/threat-model.md` (no MFA, SMTP-dependent
+  reset mail, dev-grade Docker server, etc.). Rate limiting is
+  implemented but not independently audited; no live multi-worker
+  deployment test has been run. Not production ready.
 - M3 blocker: live broker testing requires YOUR own authorized
   identity — the agent will not submit synthetic or misrepresented
   identities to real brokers. Provide access/credentials or a go-ahead
@@ -257,19 +300,22 @@ workflow readiness (done) → M6 monitoring → M7 hardening/release.
 
 ## Current milestone
 
-M6 — Real Broker Integrations implemented on branch
-`m6-broker-integration`: broker-specific email workflows for five
-brokers with documented email channels (Serasa Experian, 192.com,
-Whitepages, Bangladesh Whitepages, Amar Porichoy) on M5's email
-adapter, plus honest prepared-manual `web_form` degradation for
-CAPTCHA/phone/login-walled brokers; the branch's earlier fabricated
-HTTP adapters were removed before merge. Full suite: 545 tests
-passing; `manage.py check` clean. Broker letters are implemented +
-synthetically tested + verified against official documentation, NOT
-live-verified (owner-authorization blocker unchanged). M8 (mailbox)
-and M7 (rate limiting) are merged to main.
-Environment: Windows, Python 3.11 venv at `.venv`, Django 5.2.20,
-cryptography 51.0.1, dj-database-url 3.2.0.
+M7 — Rate Limits & Abuse Prevention round 2 (2026-12-30): implemented
+on local `main` (baseline `ab9fdea`) — database-backed shared limiter
+(`RateLimitEntry` + `DatabaseRateLimiter`, migrations `0023`–`0024`),
+extended endpoint coverage (password change / reset confirm / account
+deletion / OAuth callback), mailbox polling budget, per-user + global
+outbound email budgets, env-configurable with documented defaults.
+Fresh-context adversarial review completed: 1 Critical + 2 Important +
+5 Minor findings all fixed (row locks, prune wiring, degraded-vs-
+exhausted budgets, quota rollback, race-proof deferral, test integrity).
+Full suite: 583 tests passing; `manage.py check` clean; seed
+idempotent; no new dependencies. Honest limits: fixed-window 2×
+boundary burst; sharing is per single database (no cross-deployment
+reputation by design). M6 real broker integrations merged to `main`
+(`b379d23`); M8 (mailbox) merged to main. Environment: Windows,
+Python 3.11 venv at `.venv`, Django 5.2.20, cryptography 51.0.1,
+dj-database-url 3.2.0.
 
 ## Recommended next actions
 

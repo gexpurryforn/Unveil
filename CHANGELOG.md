@@ -72,6 +72,47 @@ All notable changes are documented here. Format follows
   deferred gaps documented in `docs/security/rate-limiting-threat-model.md`.
   Full suite: 281 tests passing; `manage.py check` clean. Still
   pre-release; not production ready.
+- M7 rate limits round 2 — database-backed abuse prevention: replaced the
+  in-memory default with `DatabaseRateLimiter` over a new `RateLimitEntry`
+  table (SQLite dev / PostgreSQL prod; one row per key, fixed-window
+  counter, atomic increments with create-collision retry), so every worker
+  and process enforces the same counters — no in-memory-only enforcement
+  that silently fails across workers — and enforcement **fails closed**
+  when the rate-limit database is unavailable (requests are blocked, never
+  silently admitted). The in-memory limiter remains an explicit
+  single-instance opt-in (`set_rate_limiter()`). New coverage: password
+  change (10/hr per-user), password-reset confirm (5/hr per-IP, checked
+  before token validation so valid and invalid links get identical 429s),
+  account deletion (5/hr per-user), mailbox OAuth callback (shares the
+  mailbox-connect budget), mailbox polling budget (24/hr per user —
+  over-budget polls complete without touching credentials/IMAP and
+  re-enqueue at the window reset: deferred, never dropped), and outbound
+  email budgets (20/hr per-user + 100/hr global) consumed by both send
+  paths (scheduler adapter and `send_removal` CLI) before any SMTP I/O —
+  exhaustion is terminal with no attempt row, no send, no state change
+  (request stays APPROVED; M6 AMBIGUOUS no-auto-retry preserved). Every
+  limit is env-configurable with documented defaults (`.env.example`,
+  settings comment block); middleware no longer clobbers view-set
+  `X-RateLimit-*` headers. Honest limits: fixed-window counters allow up
+  to 2× the configured limit across a window boundary; sharing is per
+  single database (no cross-deployment reputation — deliberately no
+  third-party service). Privacy: hashed/opaque keys, no raw IPs,
+  usernames, or message contents in state or logs. A fresh-context
+  adversarial review found 1 Critical + 2 Important + 5 Minor issues,
+  all fixed before merge: row lock on the bump read (PostgreSQL
+  lost-increment race at window rollover), `tick` pruning of stale
+  rate-limit rows (bounded table growth under IP-rotation floods),
+  degraded-limiter vs exhaustion split (a transient DB blip retries
+  with bounded backoff instead of permanently dropping an authorized
+  send), global-budget denial rolls back the per-user increment,
+  race-proof poll-deferral successor, and test-integrity fixes.
+  Implemented + synthetically tested (concurrency, fail-closed,
+  budgets, XFF spoofing, enumeration); no live multi-worker deployment
+  test. Full suite: 583 tests passing; `manage.py check` clean.
+  Threat model and deferred gaps
+  in `docs/security/rate-limiting-threat-model.md`; design in
+  `docs/superpowers/specs/2026-12-30-m7-rate-limits-design.md`. Still
+  pre-release; not production ready.
 - M8 real IMAP mailbox integration: per-user `MailboxConnection`
   (secret encrypted AES-256-GCM, AAD-bound to user+connection);
   provider adapters — Gmail (OAuth2 + app password), Outlook
