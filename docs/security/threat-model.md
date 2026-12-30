@@ -62,10 +62,16 @@ Verified against the implementation during the 2026-12-26 fresh review:
 
 - Login/signup/password-reset throttling and per-user scan/removal/
   submission rate limiting are implemented (M7, `rate_limit.py`). MFA is
-  not implemented. The limiter is in-memory and single-instance only; for
-  multi-instance deployments or higher assurance, keep a reverse proxy in
-  front and consider a shared limiter backend (interface reserved, not
-  built).
+  not implemented. Since M7 round 2 (2026-12-30) enforcement is
+  **database-backed** (`RateLimitEntry` table — SQLite dev / PostgreSQL
+  prod): every worker and process shares the same counters, and a
+  rate-limit database failure **fails closed** (requests are blocked,
+  never silently unthrottled). The in-memory limiter remains an explicit
+  single-instance opt-in only. Honest limits: fixed-window counters
+  allow up to 2× the configured limit across a window boundary, sharing
+  is per single database (no cross-deployment reputation — deliberately
+  no third-party service), and there is no live multi-worker deployment
+  test.
 - Password-reset mail is only delivered when SMTP is configured via
   `UNVEIL_EMAIL_*` settings; otherwise the console/localhost default
   silently goes nowhere.
@@ -91,10 +97,14 @@ Verified against the implementation during the 2026-12-26 fresh review:
   (operator not individually identified); per-operator authentication
   for the CLI is deferred.
 - Per-user rate limiting (scans, removal requests, submissions/
-  authorizations) and a per-user pending-job cap are implemented (M7). A
-  strict per-user *daily* send budget is still not a separate mechanism —
-  hourly sliding windows approximate it, so a determined operator could
-  still send many letters within the hourly caps. MFA and account
+  authorizations, password change, account deletion, mailbox connect +
+  OAuth callback) and a per-user pending-job cap are implemented (M7).
+  Outbound email is budgeted per-user (20/hr) and globally (100/hr)
+  before any SMTP I/O (M7 round 2), and mailbox polls are budgeted
+  24/hr per user (over-budget polls defer to the next window, never
+  drop). A strict per-user *daily* send budget is still not a separate
+  mechanism — hourly windows approximate it, so within one hour an
+  operator can still send up to the configured caps. MFA and account
   suspension remain deferred.
 - M5 tick-loop scheduler: no distributed locking beyond the conditional
   UPDATE; concurrent tick processes serialize per job but a long-running

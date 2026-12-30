@@ -16,6 +16,7 @@ from django.db import transaction
 from core.letters import build_deletion_email
 from core.lifecycle import transition
 from core.models import SubmissionAttempt
+from core.rate_limit import BUDGET_DEGRADED, BUDGET_OK, email_budget_state
 
 from ..base import DisclosurePlan, ErrorClass, SubmissionResult, SubmissionAdapter
 from ..registry import register
@@ -137,6 +138,33 @@ class EmailSubmissionAdapter(SubmissionAdapter):
                     error_class=ErrorClass.PERMANENT,
                     delivery_ref=None,
                     evidence={"reason": "no disclosable fields in payload"},
+                    retryable=False,
+                )
+
+            # M7 outbound email budget: checked before the idempotency row
+            # and any SMTP I/O, so a blocked window leaves NO state — no
+            # attempt row, no send, no lifecycle transition. Exhaustion is
+            # terminal for this window (PERMANENT, never a retry storm)
+            # and the request stays APPROVED for a later window (spec
+            # §5/§7). A DEGRADED limiter (fail-closed enforcement error)
+            # is different: TRANSIENT/retryable so a transient database
+            # blip never permanently drops an authorized send (M7 review
+            # F3).
+            budget = email_budget_state(req.profile.owner_id)
+            if budget == BUDGET_DEGRADED:
+                return SubmissionResult(
+                    ok=False,
+                    error_class=ErrorClass.TRANSIENT,
+                    delivery_ref=None,
+                    evidence={"reason": "rate limiter unavailable"},
+                    retryable=True,
+                )
+            if budget != BUDGET_OK:
+                return SubmissionResult(
+                    ok=False,
+                    error_class=ErrorClass.PERMANENT,
+                    delivery_ref=None,
+                    evidence={"reason": "email budget exhausted"},
                     retryable=False,
                 )
 

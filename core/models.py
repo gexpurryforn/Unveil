@@ -950,3 +950,31 @@ class MailboxConnection(models.Model):
 
     def is_oauth2(self) -> bool:
         return self.auth_method == self.AuthMethod.OAUTH2
+
+
+class RateLimitEntry(models.Model):
+    """One row of shared, database-backed rate-limit state.
+
+    ``count`` requests have been recorded in the window that started at
+    ``window_start``. Rows are updated atomically: the limiter reads
+    under ``select_for_update()`` — a row lock on PostgreSQL, silently
+    omitted on SQLite where write serialization and the retry loop
+    provide the same guarantee (M7 review F1) — so concurrent
+    application processes and threads cannot double-count or lose
+    increments; the first use after a window expiry resets the row. Old
+    rows are removed by ``cleanup()``, which ``tick`` runs on every
+    scheduler pass (bounded table growth under IP-rotation floods, M7
+    review F2).
+    """
+
+    key = models.CharField(max_length=200, unique=True)
+    count = models.PositiveIntegerField(default=0)
+    # Indexed for the tick pruning pass (cleanup deletes on window_start).
+    window_start = models.DateTimeField(db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["key"]
+
+    def __str__(self) -> str:
+        return f"rate limit {self.key}: count={self.count}"

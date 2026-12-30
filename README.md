@@ -72,6 +72,33 @@ smoke tests remain blocked on owner authorization. An accepted submission
 is not a removal: only independent re-verification establishes
 VERIFIED_REMOVED.
 
+## Rate limiting & abuse prevention (M7)
+
+All abuse limits are **database-backed** (`RateLimitEntry` table —
+SQLite in development, PostgreSQL in production), so every worker and
+process enforces the same counters, and enforcement **fails closed** if
+the rate-limit table is unreachable (requests are blocked, never
+silently unthrottled). No Redis, no paid infrastructure, no third-party
+service.
+
+- **Endpoints:** signup, login (per-IP + per-account failures),
+  password reset + confirm, password change, account deletion, discovery
+  scans, removal requests, submissions, mailbox connect + OAuth
+  callback — each with a per-user or per-IP hourly budget.
+- **Resources:** mailbox polling (24 polls/hour per user — over-budget
+  polls are deferred to the next window, never dropped) and outbound
+  email (20/hour per user + 100/hour global) checked before any SMTP I/O
+  by both send paths.
+- **Defaults and tuning:** every limit is an environment variable with a
+  documented default — see the `.env.example` rate-limit block and the
+  comment block in `unveil/settings.py`. Per-IP limits trust
+  `X-Forwarded-For` only when `UNVEIL_USE_X_FORWARDED_FOR=1` (set it only
+  behind a proxy that overwrites the header).
+- **Honest limits:** fixed-window counters allow up to 2× the configured
+  limit across a window boundary; sharing is per single database (no
+  cross-deployment reputation by design); no permanent lockouts. Threat
+  model: `docs/security/rate-limiting-threat-model.md`.
+
 ## Quickstart (local, SQLite)
 
 Python 3.11+ required.

@@ -1,20 +1,25 @@
 """Rate limiting and abuse prevention for Unveil.
 
 Provides configurable rate limiting for anonymous and authenticated endpoints,
-resource protection, and job scheduling limits. All limits are configurable
-via environment variables with sensible defaults.
+resource protection, outbound email budgets, and job scheduling limits. All
+limits are configurable via environment variables with sensible defaults.
 
-Privacy: Rate limit state is ephemeral (in-memory with TTL), contains no
-sensitive identity data, and does not persist IP addresses beyond the window.
-IP addresses are hashed before being used as rate limit keys.
+Privacy: Rate limit state contains no sensitive identity data. Keys use
+hashed IPs or opaque ids — never raw IPs, usernames, or message contents —
+and counters expire with their window.
 
-Architecture: Single-instance deployments use the in-memory RateLimiter.
-For multi-instance deployments, a shared backend (e.g., Redis) can be
-plugged in by replacing get_rate_limiter() — the interface is defined by
-RateLimiter.is_limited().
+Architecture: enforcement is DATABASE-BACKED by default (``DatabaseRateLimiter``
+over the ``RateLimitEntry`` table, SQLite in development / PostgreSQL in
+production), so every worker and process enforces the same counters — there is
+no in-memory-only default that silently fails across workers. The in-memory
+``RateLimiter`` remains available as an explicit opt-in for single-instance
+operators via ``set_rate_limiter()``. Enforcement fails closed: if the
+database is unavailable, requests are blocked rather than silently admitted.
 """
 
+import datetime
 import hashlib
+import logging
 import os
 import threading
 import time
@@ -24,7 +29,13 @@ from functools import wraps
 from typing import Optional
 
 from django.conf import settings
+from django.db import IntegrityError, OperationalError, transaction
 from django.http import JsonResponse
+from django.utils import timezone
+
+from core.models import RateLimitEntry
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -55,12 +66,19 @@ class RateLimitConfig:
 
 @dataclass(frozen=True)
 class RateLimitResult:
-    """Result of a rate limit check."""
+    """Result of a rate limit check.
+
+    ``degraded`` marks a fail-closed enforcement error (the limiter's own
+    database failed): the request must not proceed, but callers can tell
+    this apart from genuine exhaustion and retry instead of dropping work
+    (M7 review F3).
+    """
 
     allowed: bool
     remaining: int
     reset_at: float
     limit: int
+    degraded: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -215,11 +233,215 @@ class RateLimiter:
             return len([t for t in timestamps if t > window_start])
 
 
+class DatabaseRateLimiter:
+    """Shared, database-backed rate limiter.
+
+    State lives in ``RateLimitEntry`` (one row per key), so any number of
+    application processes and threads enforce the same counters -- no Redis,
+    no in-memory state that silently diverges across workers.
+
+    ``is_limited`` is atomic: the whole check runs inside
+    ``transaction.atomic()``, the row is read under
+    ``select_for_update()`` (compiled to ``SELECT ... FOR UPDATE`` on
+    PostgreSQL, silently omitted on SQLite where write serialization plus
+    the retry loop provide the same guarantee — M7 review F1), and the
+    fixed-window row is created under the unique-key constraint
+    (concurrent creates collide and retry against the winner) and
+    updated in place — so concurrent checks on the same key never lose an
+    increment on either backend. It is a fixed-window counter: the first
+    request in a window resets the row, later requests increment it. Up
+    to ``max_requests`` pass per window; at most ``2 * max_requests``
+    can pass across a window boundary -- a documented, honest trade-off
+    for a single row per key (a sliding window would need one row per
+    request, an unbounded write load under flood).
+
+    On any database error the limiter fails closed: the request is
+    blocked, never silently admitted. A create-time row collision under
+    PostgreSQL aborts the transaction; the retry loop re-tries against the
+    fresh row, and after retries are exhausted the request is blocked.
+    """
+
+    # Create-time collisions are genuinely rare; three retries is plenty.
+    MAX_RETRIES = 3
+    # record() is advisory (failed-login counting): it assumes a one-hour
+    # window, matching every current tier (all tiers key windows to an
+    # hour). Callers that need another window use is_limited instead.
+    DEFAULT_RECORD_WINDOW_SECONDS = 3600
+
+    def __init__(self, clock=None):
+        self._clock = clock or timezone.now
+
+    # ---- enforcement ------------------------------------------------------
+
+    def is_limited(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult:
+        window = datetime.timedelta(seconds=window_seconds)
+        now = self._clock()
+        for attempt in range(self.MAX_RETRIES):
+            try:
+                entry, count_after = self._bump(key, now, window)
+                break
+            except (IntegrityError, OperationalError):
+                # Concurrent row creation or lock contention: retry once the
+                # other transaction has committed. A short sleep lets the
+                # holder finish (sqlite busy timeouts alone would make
+                # blocked requests wait seconds; this keeps failures fast).
+                if attempt + 1 < self.MAX_RETRIES:
+                    time.sleep(0.005)
+                continue
+            except Exception as exc:  # DB down, etc.: fail closed, block.
+                logger.warning("rate-limit database error: %s", exc)
+                return RateLimitResult(
+                    allowed=False,
+                    remaining=0,
+                    reset_at=time.time() + window_seconds,
+                    limit=max_requests,
+                )
+        else:
+            # Retries exhausted: fail closed.
+            return RateLimitResult(
+                allowed=False,
+                remaining=0,
+                reset_at=time.time() + window_seconds,
+                limit=max_requests,
+            )
+
+        allowed = count_after <= max_requests
+        remaining = max(0, max_requests - count_after)
+        reset_at = (entry.window_start + window).timestamp()
+        return RateLimitResult(
+            allowed=allowed,
+            remaining=remaining,
+            reset_at=reset_at,
+            limit=max_requests,
+        )
+
+    def _bump(self, key: str, now, window: datetime.timedelta):
+        """Atomically count one request in the current window.
+
+        Returns ``(entry, count_after)``. Called only from ``is_limited``
+        (which supplies the window), so the row's window length is known.
+
+        The row is read under ``select_for_update()``: on PostgreSQL
+        (READ COMMITTED) an unlocked read-modify-write loses increments
+        and over-admits at window rollover (M7 review F1, Critical).
+        Django compiles this to ``SELECT ... FOR UPDATE`` on backends
+        with row locks and silently omits it on SQLite, where write
+        serialization plus the caller's retry loop provide the same
+        guarantee — so the fix changes nothing on SQLite and closes the
+        race on PostgreSQL.
+        """
+        window_start = now - window
+        with transaction.atomic():
+            entry = (
+                RateLimitEntry.objects.select_for_update()
+                .filter(key=key)
+                .first()
+            )
+            if entry is None:
+                try:
+                    entry = RateLimitEntry.objects.create(
+                        key=key, count=1, window_start=now,
+                    )
+                except IntegrityError:
+                    # Another transaction created the row first: retry.
+                    raise
+                return entry, 1
+            if entry.window_start <= window_start:
+                # Window expired: start a fresh window at this request.
+                entry.count = 1
+                entry.window_start = now
+            else:
+                entry.count += 1
+            entry.save(
+                update_fields=["count", "window_start", "updated_at"]
+            )
+            return entry, entry.count
+
+    # ---- advisory counters (failed-login counting, probes) ----------------
+
+    def record(self, key: str, when=None, window_seconds: int = 3600) -> None:
+        """Record one event (e.g. a failed login) in the current window.
+
+        Advisory only: never blocks, and never raises (M7 review F8) —
+        it feeds the ``user_login_failed`` signal, where an exception
+        would turn a failed login into a 500. Any database error type is
+        swallowed after the retry budget. The default one-hour window
+        matches every current tier (all tier windows are an hour);
+        callers that need another window should use ``is_limited``.
+        """
+        now = when if when is not None else self._clock()
+        window = datetime.timedelta(seconds=window_seconds)
+        for attempt in range(self.MAX_RETRIES):
+            try:
+                self._bump(key, now, window)
+                return
+            except (IntegrityError, OperationalError):
+                if attempt + 1 < self.MAX_RETRIES:
+                    time.sleep(0.005)
+                continue
+            except Exception as exc:  # noqa: BLE001 - advisory contract
+                logger.warning(
+                    "rate-limit record failed (advisory, not counted): %s",
+                    type(exc).__name__,
+                )
+                return
+        # Retries exhausted: the count is advisory, so give up silently.
+
+    def is_exceeded(
+        self, key: str, max_requests: int, window_seconds: int
+    ) -> bool:
+        """Pure probe: True if the key is at/over the limit. Does not record."""
+        now = self._clock()
+        window_start = now - datetime.timedelta(seconds=window_seconds)
+        with transaction.atomic():
+            entry = (
+                RateLimitEntry.objects.select_for_update()
+                .filter(key=key)
+                .first()
+            )
+        if entry is None or entry.window_start <= window_start:
+            return False
+        return entry.count >= max_requests
+
+    def reset(self, key: str) -> None:
+        """Reset the rate limit for a key."""
+        with transaction.atomic():
+            RateLimitEntry.objects.filter(key=key).delete()
+
+    def cleanup(self, max_age_seconds: int = 3600) -> None:
+        """Remove rows whose window started long ago.
+
+        Available for a periodic operator job; the table self-bounds
+        because rows are reused within their window.
+        """
+        cutoff = self._clock() - datetime.timedelta(seconds=max_age_seconds)
+        with transaction.atomic():
+            RateLimitEntry.objects.filter(window_start__lt=cutoff).delete()
+
+    def peek(self, key: str, window_seconds: int) -> Optional[int]:
+        """Return current request count for a key without recording.
+
+        Useful for testing and monitoring. Returns None if key not tracked
+        or its window has expired.
+        """
+        now = self._clock()
+        window_start = now - datetime.timedelta(seconds=window_seconds)
+        entry = RateLimitEntry.objects.filter(key=key).first()
+        if entry is None or entry.window_start <= window_start:
+            return None
+        return entry.count
+
+
 # ---------------------------------------------------------------------------
 # Global limiter (injectable for tests)
 # ---------------------------------------------------------------------------
 
-_rate_limiter = RateLimiter()
+_rate_limiter = DatabaseRateLimiter()
 
 
 def get_rate_limiter() -> RateLimiter:
@@ -296,7 +518,7 @@ def check_rate_limit(
     """
     if user_id:
         # Authenticated: per-user limit (not IP-based)
-        key = f"{config.key_prefix}:user:{user_id}"
+        key = user_limit_key(config, user_id)
     else:
         # Anonymous: per-IP limit (hashed)
         ip = get_client_ip(request)
@@ -304,6 +526,15 @@ def check_rate_limit(
 
     limiter = get_rate_limiter()
     return limiter.is_limited(key, config.max_requests, config.window_seconds)
+
+
+def user_limit_key(config: RateLimitConfig, user_id: int) -> str:
+    """Per-user key for a config: ``<prefix>:user:<id>``.
+
+    Single source of truth for the key schema (check_rate_limit and the
+    job/scheduler paths that have no request object share it).
+    """
+    return f"{config.key_prefix}:user:{user_id}"
 
 
 # ---------------------------------------------------------------------------
@@ -348,6 +579,173 @@ def get_password_reset_limit() -> RateLimitConfig:
         key_prefix="rl:password_reset",
         block_message="Too many password reset requests. Please try again later.",
     )
+
+
+def get_password_change_limit() -> RateLimitConfig:
+    """Per-user limit for password-change POSTs.
+
+    A session-holding attacker (stolen session) could otherwise grind
+    password changes or hammer the endpoint; keyed per-user so shared
+    networks never cause false positives.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_PASSWORD_CHANGE_PER_HOUR", 10),
+        window_seconds=3600,
+        key_prefix="rl:password_change",
+        block_message="Too many password change attempts. Please try again later.",
+    )
+
+
+def get_password_reset_confirm_limit() -> RateLimitConfig:
+    """Per-IP limit for password-reset confirm POSTs.
+
+    Keyed per-IP (the request is anonymous by nature) and checked before
+    token validation, so the 429 is identical for valid and invalid links
+    — no account or token existence leaks through the throttle.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int(
+            "UNVEIL_RATE_LIMIT_PASSWORD_RESET_CONFIRM_PER_HOUR", 5
+        ),
+        window_seconds=3600,
+        key_prefix="rl:password_reset_confirm",
+        block_message="Too many password reset attempts. Please try again later.",
+    )
+
+
+def get_account_delete_limit() -> RateLimitConfig:
+    """Per-user limit for account-deletion POSTs.
+
+    Bounded per-user: a compromised session must not be able to grind the
+    deletion endpoint, and throttled requests never change account state.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_ACCOUNT_DELETE_PER_HOUR", 5),
+        window_seconds=3600,
+        key_prefix="rl:account_delete",
+        block_message="Too many account deletion attempts. Please try again later.",
+    )
+
+
+def get_mailbox_poll_limit() -> RateLimitConfig:
+    """Per-user mailbox-poll budget (polls per hour).
+
+    Checked inside the ``email_poll`` job handler: an over-budget poll is
+    deferred to the next window (re-enqueued at reset), never dropped, so
+    no inbound mail is lost — only delayed. Bounds IMAP traffic per
+    account so one mailbox cannot flood the provider or the scheduler.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_MAILBOX_POLL_PER_HOUR", 24),
+        window_seconds=3600,
+        key_prefix="rl:mailbox_poll",
+        block_message="Mailbox poll budget exhausted. Please try again later.",
+    )
+
+
+def get_email_limit_per_user() -> RateLimitConfig:
+    """Per-user outbound email budget (send attempts per hour).
+
+    A compromised account must not be able to spend other users' relay
+    capacity. Checked by BOTH send paths (scheduler adapter and the
+    ``send_removal`` CLI) before any SMTP I/O.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR", 20),
+        window_seconds=3600,
+        key_prefix="rl:email",
+        block_message="Email budget exhausted. Please try again later.",
+    )
+
+
+def get_email_limit_global() -> RateLimitConfig:
+    """Global outbound email budget (send attempts per hour, all users).
+
+    Protects the operator's SMTP relay from becoming a spam source no
+    matter how many accounts are compromised. Keyed as a single global
+    counter (``rl:email:global``), not per-IP or per-user.
+    """
+    return RateLimitConfig(
+        max_requests=_env_int("UNVEIL_RATE_LIMIT_EMAIL_GLOBAL_PER_HOUR", 100),
+        window_seconds=3600,
+        key_prefix="rl:email",
+        block_message="Email budget exhausted. Please try again later.",
+    )
+
+
+# Email-budget states (M7). Exhaustion is terminal for the window; a
+# degraded limiter is a fail-closed enforcement error and must be
+# retried, never mistaken for exhaustion (M7 review F3).
+BUDGET_OK = "ok"
+BUDGET_EXHAUSTED = "exhausted"
+BUDGET_DEGRADED = "degraded"
+
+
+def email_budget_state(user_id: int) -> str:
+    """Check/consume one outbound-email slot for ``user_id`` (M7).
+
+    Per-user budget first (a compromised account cannot drain the shared
+    one), then the global relay budget. Both counters record send
+    *attempts*: a send that fails after this call still consumed its
+    slot — conservative against SMTP-relay abuse.
+
+    Returns ``BUDGET_OK`` when the send may proceed, ``BUDGET_EXHAUSTED``
+    when either budget is spent, or ``BUDGET_DEGRADED`` when the limiter
+    itself failed. The caller MUST NOT send on anything but ``BUDGET_OK``
+    (fail closed), must not treat an exhaustion block as a delivery
+    failure (no attempt row, no state change), and should retry later on
+    ``BUDGET_DEGRADED`` instead of dropping the work (M7 review F3).
+
+    Both checks run in one transaction: when the global budget denies,
+    the per-user increment is rolled back, so a global outage cannot
+    burn the caller's own quota (M7 review F4). With the opt-in in-memory
+    limiter there is no transaction to roll back, so the per-user slot is
+    consumed there (single-instance opt-in; documented).
+    """
+    limiter = get_rate_limiter()
+    per_user = get_email_limit_per_user()
+    global_cfg = get_email_limit_global()
+    try:
+        with transaction.atomic():
+            per_user_result = limiter.is_limited(
+                user_limit_key(per_user, user_id),
+                per_user.max_requests,
+                per_user.window_seconds,
+            )
+            if not per_user_result.allowed:
+                # The attempt counts against the user's own window.
+                if per_user_result.degraded:
+                    return BUDGET_DEGRADED
+                return BUDGET_EXHAUSTED
+            global_result = limiter.is_limited(
+                f"{global_cfg.key_prefix}:global",
+                global_cfg.max_requests,
+                global_cfg.window_seconds,
+            )
+            if not global_result.allowed:
+                # F4: this attempt never happened from the caller's
+                # perspective — undo the per-user increment so a global
+                # budget outage cannot self-starve the user.
+                transaction.set_rollback(True)
+                if global_result.degraded:
+                    return BUDGET_DEGRADED
+                return BUDGET_EXHAUSTED
+    except Exception as exc:  # noqa: BLE001 - fail closed, never raise
+        logger.warning(
+            "email budget check failed (fail-closed): %s", type(exc).__name__
+        )
+        return BUDGET_DEGRADED
+    return BUDGET_OK
+
+
+def consume_email_budget(user_id: int) -> bool:
+    """True when one outbound-email slot was consumed (``BUDGET_OK``).
+
+    Convenience wrapper over ``email_budget_state`` for callers that only
+    need allow/deny; callers that must distinguish exhaustion from a
+    degraded (retryable) limiter should call ``email_budget_state``.
+    """
+    return email_budget_state(user_id) == BUDGET_OK
 
 
 def get_scan_limit() -> RateLimitConfig:
@@ -531,10 +929,12 @@ def rate_limit_view(get_config, per_user: bool = True, methods: tuple = ("POST",
 
 
 def reset_rate_limit_state() -> None:
-    """Replace the global limiter with a fresh in-memory instance.
+    """Replace the global limiter with a fresh default instance and clear
+    the shared rate-limit table.
 
     Used by the test runner to isolate rate-limit state between tests so
     counters from one test never leak into another. Also usable by an
     operator-facing management command if a manual reset is ever needed.
     """
-    set_rate_limiter(RateLimiter())
+    set_rate_limiter(DatabaseRateLimiter())
+    RateLimitEntry.objects.all().delete()

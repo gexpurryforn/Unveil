@@ -36,7 +36,8 @@ class RateLimitMiddleware:
 
     - Rejects oversized request bodies with 413 before processing.
     - Applies a global per-IP sliding-window limit with 429 + Retry-After.
-    - Adds X-RateLimit-* headers to successful responses.
+    - Adds X-RateLimit-* headers where the view has not set its own
+      (a view-level 429 reports the endpoint-specific tier that blocked).
 
     The limit tier is resolved per-request (not at import time) so
     environment overrides and test overrides take effect immediately.
@@ -75,9 +76,14 @@ class RateLimitMiddleware:
             return response
 
         response = self.get_response(request)
-        response["X-RateLimit-Limit"] = str(result.limit)
-        response["X-RateLimit-Remaining"] = str(result.remaining)
-        response["X-RateLimit-Reset"] = str(int(result.reset_at))
+        # A view-level throttle (429 from an endpoint-specific limit) sets
+        # its own X-RateLimit-* headers describing the tier that blocked;
+        # never clobber them with the global tier's numbers — contradictory
+        # headers (Remaining > 0 next to Retry-After) mislead clients.
+        if "X-RateLimit-Limit" not in response:
+            response["X-RateLimit-Limit"] = str(result.limit)
+            response["X-RateLimit-Remaining"] = str(result.remaining)
+            response["X-RateLimit-Reset"] = str(int(result.reset_at))
         return response
 
 

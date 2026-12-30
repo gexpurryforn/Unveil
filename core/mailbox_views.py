@@ -358,6 +358,7 @@ def mailbox_oauth_start(request, slug):
 
 
 @login_required
+@rate_limit_view(get_mailbox_connect_limit, methods=("GET",))
 def mailbox_oauth_callback(request, slug):
     """Complete the consent flow: validate single-use state, exchange code.
 

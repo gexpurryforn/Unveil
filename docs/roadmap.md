@@ -136,6 +136,19 @@ test runner — `docs/security/rate-limiting-threat-model.md`). MFA
 options, backup/retention automation, i18n, security review, Publik HQ
 prep, and the v0.1.0 release remain open.
 
+Progress (2026-12-30): rate-limiting **round 2 done** — database-backed
+shared limiter (`RateLimitEntry`, fail-closed, atomic concurrent
+checks), extended endpoint coverage (password change/reset confirm/
+account deletion/OAuth callback), mailbox poll budget, per-user + global
+outbound email budgets, all env-configurable with documented defaults
+(`docs/superpowers/specs/2026-12-30-m7-rate-limits-design.md`,
+threat model updated). Fresh-context adversarial review completed —
+1 Critical + 2 Important + 5 Minor findings all fixed before merge
+(row locks, stale-row pruning, degraded-vs-exhausted budgets).
+Still open under M7: MFA options, backup/
+retention automation, i18n locales, security review, Publik HQ listing
+prep, v0.1.0 release.
+
 Exit: release checklist in PROJECT.md complete; no unverified claims
 in listing or README.
 

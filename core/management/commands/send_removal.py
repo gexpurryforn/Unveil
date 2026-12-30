@@ -13,6 +13,7 @@ from django.utils import timezone
 from core.letters import build_deletion_email
 from core.lifecycle import transition
 from core.models import RemovalRequest
+from core.rate_limit import BUDGET_DEGRADED, BUDGET_OK, email_budget_state
 
 
 class Command(BaseCommand):
@@ -119,6 +120,22 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"  #{req.pk} {req.broker.name}: "
                 f"no disclosable identity fields, skipping"
+            )
+            return False
+        # M7 outbound email budget: the CLI path bypasses the adapter, so
+        # it must consume the SAME per-user + global budget before any
+        # SMTP I/O. Exhausted OR limiter-unavailable: skip with no send
+        # and no SENT transition — the request stays APPROVED (fail
+        # closed; degraded is reported honestly, M7 review F3).
+        budget = email_budget_state(req.profile.owner_id)
+        if budget != BUDGET_OK:
+            reason = (
+                "rate limiter unavailable"
+                if budget == BUDGET_DEGRADED
+                else "email budget exhausted"
+            )
+            self.stdout.write(
+                f"  #{req.pk} {req.broker.name}: {reason}, skipping"
             )
             return False
         subject, body = build_deletion_email(

@@ -324,6 +324,53 @@ def _poll_connection(job):
         job.complete()
         return
 
+    # -- per-user poll budget (M7) ------------------------------------------
+    # Checked before credentials or any IMAP I/O: an over-budget poll
+    # touches nothing (no vault read, no connection, no mail) and is
+    # deferred to the window reset instead of being dropped, so inbound
+    # mail is delayed, never lost. The operator (legacy) branch has no
+    # per-user budget — it is a single shared mailbox, bounded elsewhere.
+    from core.rate_limit import get_mailbox_poll_limit, get_rate_limiter, user_limit_key
+
+    poll_config = get_mailbox_poll_limit()
+    poll_result = get_rate_limiter().is_limited(
+        user_limit_key(poll_config, connection.user_id),
+        poll_config.max_requests,
+        poll_config.window_seconds,
+    )
+    if not poll_result.allowed:
+        # reset_at is epoch seconds (limiter window end); schedule the
+        # successor there so the deferred poll runs in the next window.
+        # (A degraded limiter — fail-closed — lands here too: defer, never
+        # touch IMAP, never drop the chain.)
+        seconds_until_reset = max(
+            1.0, poll_result.reset_at - timezone.now().timestamp()
+        )
+        run_at = timezone.now() + timedelta(seconds=seconds_until_reset)
+        # Create the successor directly with a deterministic per-window
+        # dedupe key instead of the guarded enqueue (M7 review F5): the
+        # guard returns False when ANY pending/running poll exists —
+        # including a concurrent handler taking this same deferral path,
+        # where BOTH handlers would see each other and complete with no
+        # successor, silently dropping the chain. create_dedupe is
+        # idempotent on the unique key, so racing handlers (and
+        # cross-generation deferrals in the same minute) converge on
+        # exactly one successor. Deferred, never dropped.
+        ScheduledJob.objects.create_dedupe(
+            job_type="email_poll",
+            payload={"connection_id": connection.pk},
+            dedupe_key=f"mailpoll:{connection.pk}:defer:{run_at:%Y%m%d%H%M}",
+            run_at=run_at,
+            owner=connection.user,
+        )
+        logger.info(
+            "email_poll job %s: poll budget exhausted; deferred to %s",
+            job.pk,
+            run_at.isoformat(),
+        )
+        job.complete()
+        return
+
     # -- credentials (decryption + OAuth refresh) ---------------------------
     try:
         secret_value = connection.get_secret()

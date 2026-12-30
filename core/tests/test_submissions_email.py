@@ -3,6 +3,9 @@
 Uses Django's locmem email backend so no real mail is ever sent.
 """
 
+import os
+from unittest import mock
+
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -14,6 +17,12 @@ from core.models import (
     Jurisdiction,
     RemovalRequest,
     SubmissionAttempt,
+)
+from core.rate_limit import (
+    DatabaseRateLimiter,
+    RateLimitResult,
+    consume_email_budget,
+    get_rate_limiter,
 )
 from core.submissions.adapters.email import EmailSubmissionAdapter
 from core.submissions.base import DisclosurePlan, ErrorClass
@@ -124,6 +133,150 @@ class EmailSubmissionAdapterTests(TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.error_class, ErrorClass.PERMANENT)
         self.assertEqual(len(mail.outbox), 0)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+
+    # -- outbound email budgets (M7) ----------------------------------------
+
+    def _make_broker(self, slug):
+        return Broker.objects.create(
+            slug=slug,
+            name=slug.title(),
+            privacy_email=f"privacy@{slug}.invalid",
+            opt_out_url=f"https://{slug}.invalid/optout",
+            submission_channels=[
+                {
+                    "channel": "email",
+                    "value": f"privacy@{slug}.invalid",
+                    "basis": "sourced",
+                }
+            ],
+        )
+
+    @mock.patch.dict(
+        os.environ,
+        {
+            "UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR": "2",
+            "UNVEIL_RATE_LIMIT_EMAIL_GLOBAL_PER_HOUR": "100",
+        },
+    )
+    def test_email_budget_exhaustion_is_terminal_without_attempt_or_send(self):
+        adapter = EmailSubmissionAdapter()
+        # Spend the per-user budget through the same helper both send
+        # paths call before any SMTP I/O.
+        self.assertTrue(consume_email_budget(self.user.pk))
+        self.assertTrue(consume_email_budget(self.user.pk))
+
+        req = self.make_request("APPROVED")
+        result = adapter.submit(req, self.plan, approval=self.user)
+
+        # Terminal for this window: no send, no attempt row, no state
+        # change — the request stays APPROVED for a later window.
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error_class, ErrorClass.PERMANENT)
+        self.assertFalse(result.retryable)
+        self.assertEqual(
+            result.evidence.get("reason"), "email budget exhausted"
+        )
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(
+            SubmissionAttempt.objects.filter(removal_request=req).count(), 0
+        )
+        req.refresh_from_db()
+        self.assertEqual(req.state, "APPROVED")
+
+    @mock.patch.dict(
+        os.environ,
+        {
+            "UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR": "100",
+            "UNVEIL_RATE_LIMIT_EMAIL_GLOBAL_PER_HOUR": "3",
+        },
+    )
+    def test_global_email_budget_is_shared_across_users(self):
+        adapter = EmailSubmissionAdapter()
+        # Three sends from this user exhaust the global relay budget.
+        for i in range(3):
+            broker = self._make_broker(f"global-budget-{i}")
+            req = RemovalRequest.objects.create(
+                profile=self.profile,
+                broker=broker,
+                jurisdiction=self.eu,
+                channel="email",
+                state="APPROVED",
+            )
+            req.approved_at = timezone.now()
+            req.approved_by = self.user
+            req.save()
+            result = adapter.submit(req, self.plan, approval=self.user)
+            self.assertTrue(result.ok, result.evidence)
+        self.assertEqual(len(mail.outbox), 3)
+
+        # A DIFFERENT user with a full per-user quota is blocked too: the
+        # global budget protects the operator's relay, not one account.
+        other = make_user("other-sender")
+        other_profile = IdentityProfile.objects.create(owner=other, label="Other")
+        other_profile.set_payload(
+            {"legal_name": "Synthetic Person", "emails": ["synthetic@example.invalid"]}
+        )
+        other_profile.save()
+        req2 = RemovalRequest.objects.create(
+            profile=other_profile,
+            broker=self.broker,
+            jurisdiction=self.eu,
+            channel="email",
+            state="APPROVED",
+        )
+        req2.approved_at = timezone.now()
+        req2.approved_by = other
+        req2.save()
+        result = adapter.submit(req2, self.plan, approval=other)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error_class, ErrorClass.PERMANENT)
+        self.assertEqual(len(mail.outbox), 3)
+        self.assertEqual(
+            SubmissionAttempt.objects.filter(removal_request=req2).count(), 0
+        )
+
+    @mock.patch.dict(
+        os.environ,
+        {
+            "UNVEIL_RATE_LIMIT_EMAIL_PER_USER_PER_HOUR": "20",
+            "UNVEIL_RATE_LIMIT_EMAIL_GLOBAL_PER_HOUR": "100",
+        },
+    )
+    def test_legitimate_send_consumes_one_budget_slot(self):
+        adapter = EmailSubmissionAdapter()
+        req = self.make_request("APPROVED")
+        result = adapter.submit(req, self.plan, approval=self.user)
+        self.assertTrue(result.ok, result.evidence)
+        self.assertEqual(len(mail.outbox), 1)
+        # Exactly one slot spent on each counter.
+        self.assertEqual(
+            get_rate_limiter().peek(f"rl:email:user:{self.user.pk}", 3600), 1
+        )
+        self.assertEqual(get_rate_limiter().peek("rl:email:global", 3600), 1)
+
+    def test_degraded_budget_is_transient_retryable_without_state_change(self):
+        # F3 (fresh review): a fail-closed limiter error is NOT budget
+        # exhaustion — it must be TRANSIENT/retryable so a transient DB
+        # blip never permanently drops an authorized send (exhaustion
+        # stays terminal PERMANENT; see the test above).
+        degraded = RateLimitResult(
+            allowed=False, remaining=0, reset_at=0.0, limit=1, degraded=True
+        )
+        adapter = EmailSubmissionAdapter()
+        req = self.make_request("APPROVED")
+        with mock.patch.object(
+            DatabaseRateLimiter, "is_limited", return_value=degraded
+        ):
+            result = adapter.submit(req, self.plan, approval=self.user)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error_class, ErrorClass.TRANSIENT)
+        self.assertTrue(result.retryable)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(
+            SubmissionAttempt.objects.filter(removal_request=req).count(), 0
+        )
         req.refresh_from_db()
         self.assertEqual(req.state, "APPROVED")
 
