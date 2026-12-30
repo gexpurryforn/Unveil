@@ -166,15 +166,15 @@
 ### Task 8: Documentation
 
 **Files:** `PROJECT.md`, `docs/security/threat-model.md`, `docs/security/rate-limiting-threat-model.md`, `README.md`, `CHANGELOG.md`, `docs/roadmap.md`
-- [ ] **Step 1:** Update PROJECT.md (M7 section: database-backed default, in-memory fallback, new coverage), threat models (storage section rewritten; new email-budget + endpoint rows; honest boundary-burst note), README (rate-limit paragraph + self-hosting env vars), CHANGELOG (`[Unreleased]` M7 entry — implemented, not live-verified where applicable), roadmap (M7 done).
-- [ ] **Step 2:** Verify every claim against code (no "distributed" claims beyond single-DB honesty; no live-tested claims).
-- [ ] **Step 3:** Commit `docs(m7): rate-limit documentation — PROJECT, threat models, README, changelog, roadmap`.
+- [x] **Step 1:** Update PROJECT.md (M7 section: database-backed default, in-memory fallback, new coverage), threat models (storage section rewritten; new email-budget + endpoint rows; honest boundary-burst note), README (rate-limit paragraph + self-hosting env vars), CHANGELOG (`[Unreleased]` M7 entry — implemented, not live-verified where applicable), roadmap (M7 done).
+- [x] **Step 2:** Verify every claim against code (no "distributed" claims beyond single-DB honesty; no live-tested claims). Docs reconciled with the review fixes: threat-model atomicity section now states `select_for_update` semantics honestly (PG lock / SQLite omission), degraded-vs-exhausted split documented, tick pruning replaces the "not wired" gap, 63-test inventory updated, design doc §6 records the post-review amendments.
+- [x] **Step 3:** Commit `docs(m7): rate-limit documentation — PROJECT, threat models, README, changelog, roadmap` (commit `abd2e8d`, includes plan + design doc per milestone convention).
 
 ### Task 9: Push, PR, CI, merge
 
-- [ ] **Step 1:** Create branch `m7-rate-limits` from `main`; push; open PR against `main` (body: summary, design doc link, coverage list, fail-closed behavior, test count, honest labels).
-- [ ] **Step 2:** Watch CI (test + docker via `ci.yml`); fix failures; re-run until green.
-- [ ] **Step 3:** Merge `--no-ff` with convention message `Merge branch 'm7-rate-limits' — M7 rate limits and abuse prevention`; push `main`; verify `origin/main` == `main`, tree clean, no new tag, no deploy. Final report: shipped, coverage, rulings, deferred minors, blockers.
+- [x] **Step 1:** Create branch `m7-rate-limits` from `main`; push; open PR against `main` (body: summary, design doc link, coverage list, fail-closed behavior, test count, honest labels) — PR #6, diff `ab9fdea..abd2e8d` (28 files, +2326/-187) inspected before opening.
+- [x] **Step 2:** Watch CI (test + docker via `ci.yml`); fix failures; re-run until green — both checks passed, no reruns needed.
+- [x] **Step 3:** Merge `--no-ff` with convention message `Merge branch 'm7-rate-limits' — M7 rate limits and abuse prevention` (merge commit `cf1dc1e`); pushed `main`; verified `origin/main` == `main`, tree clean, no new tag, no deploy; branch deleted local + remote. Final suite on `main`: 583 tests exit 0, `check` clean.
 
 ## Self-review notes
 

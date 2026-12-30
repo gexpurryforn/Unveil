@@ -300,8 +300,9 @@ live-verify blocked).
 
 ## Current milestone
 
-M7 — Rate Limits & Abuse Prevention round 2 (2026-12-30): implemented
-on local `main` (baseline `ab9fdea`) — database-backed shared limiter
+M7 — Rate Limits & Abuse Prevention round 2 (2026-12-30): **merged to
+`main`** (PR #6, merge `cf1dc1e`, baseline `ab9fdea`) — database-backed
+shared limiter
 (`RateLimitEntry` + `DatabaseRateLimiter`, migrations `0023`–`0024`),
 extended endpoint coverage (password change / reset confirm / account
 deletion / OAuth callback), mailbox polling budget, per-user + global
