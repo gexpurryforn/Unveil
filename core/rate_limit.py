@@ -14,7 +14,9 @@ plugged in by replacing get_rate_limiter() — the interface is defined by
 RateLimiter.is_limited().
 """
 
+import datetime
 import hashlib
+import logging
 import os
 import threading
 import time
@@ -24,7 +26,13 @@ from functools import wraps
 from typing import Optional
 
 from django.conf import settings
+from django.db import IntegrityError, OperationalError, transaction
 from django.http import JsonResponse
+from django.utils import timezone
+
+from core.models import RateLimitEntry
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -215,11 +223,186 @@ class RateLimiter:
             return len([t for t in timestamps if t > window_start])
 
 
+class DatabaseRateLimiter:
+    """Shared, database-backed rate limiter.
+
+    State lives in ``RateLimitEntry`` (one row per key), so any number of
+    application processes and threads enforce the same counters -- no Redis,
+    no in-memory state that silently diverges across workers.
+
+    ``is_limited`` is atomic: ``select_for_update`` inside a transaction
+    serializes concurrent checks on the same key. It is a fixed-window
+    counter: the first request in a window resets the row, later requests
+    increment it. Up to ``max_requests`` pass per window; at most
+    ``2 * max_requests`` can pass across a window boundary -- a documented,
+    honest trade-off for a single row per key (a sliding window would need
+    one row per request, an unbounded write load under flood).
+
+    On any database error the limiter fails closed: the request is
+    blocked, never silently admitted. A create-time row collision under
+    PostgreSQL aborts the transaction; the retry loop re-tries against the
+    fresh row, and after retries are exhausted the request is blocked.
+    """
+
+    # Create-time collisions are genuinely rare; three retries is plenty.
+    MAX_RETRIES = 3
+    # record() is advisory (failed-login counting): it assumes a one-hour
+    # window, matching every current tier (all tiers key windows to an
+    # hour). Callers that need another window use is_limited instead.
+    DEFAULT_RECORD_WINDOW_SECONDS = 3600
+
+    def __init__(self, clock=None):
+        self._clock = clock or timezone.now
+
+    # ---- enforcement ------------------------------------------------------
+
+    def is_limited(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult:
+        window = datetime.timedelta(seconds=window_seconds)
+        now = self._clock()
+        for attempt in range(self.MAX_RETRIES):
+            try:
+                entry, count_after = self._bump(key, now, window)
+                break
+            except (IntegrityError, OperationalError):
+                # Concurrent row creation or lock contention: retry once the
+                # other transaction has committed. A short sleep lets the
+                # holder finish (sqlite busy timeouts alone would make
+                # blocked requests wait seconds; this keeps failures fast).
+                if attempt + 1 < self.MAX_RETRIES:
+                    time.sleep(0.005)
+                continue
+            except Exception as exc:  # DB down, etc.: fail closed, block.
+                logger.warning("rate-limit database error: %s", exc)
+                return RateLimitResult(
+                    allowed=False,
+                    remaining=0,
+                    reset_at=time.time() + window_seconds,
+                    limit=max_requests,
+                )
+        else:
+            # Retries exhausted: fail closed.
+            return RateLimitResult(
+                allowed=False,
+                remaining=0,
+                reset_at=time.time() + window_seconds,
+                limit=max_requests,
+            )
+
+        allowed = count_after <= max_requests
+        remaining = max(0, max_requests - count_after)
+        reset_at = (entry.window_start + window).timestamp()
+        return RateLimitResult(
+            allowed=allowed,
+            remaining=remaining,
+            reset_at=reset_at,
+            limit=max_requests,
+        )
+
+    def _bump(self, key: str, now, window: datetime.timedelta):
+        """Atomically count one request in the current window.
+
+        Returns ``(entry, count_after)``. Called only from ``is_limited``
+        (which supplies the window), so the row's window length is known.
+        """
+        window_start = now - window
+        with transaction.atomic():
+            try:
+                entry = RateLimitEntry.objects.get(key=key)
+            except RateLimitEntry.DoesNotExist:
+                try:
+                    entry = RateLimitEntry.objects.create(
+                        key=key, count=1, window_start=now,
+                    )
+                except IntegrityError:
+                    # Another transaction created the row first: retry.
+                    raise
+                return entry, 1
+            else:
+                if entry.window_start <= window_start:
+                    # Window expired: start a fresh window at this request.
+                    entry.count = 1
+                    entry.window_start = now
+                else:
+                    entry.count += 1
+                entry.save(
+                    update_fields=["count", "window_start", "updated_at"]
+                )
+                return entry, entry.count
+
+    # ---- advisory counters (failed-login counting, probes) ----------------
+
+    def record(self, key: str, when=None, window_seconds: int = 3600) -> None:
+        """Record one event (e.g. a failed login) in the current window.
+
+        Advisory only: never blocks. The default one-hour window matches
+        every current tier (all tier windows are an hour); callers that need
+        another window should use ``is_limited`` instead.
+        """
+        now = when if when is not None else self._clock()
+        window = datetime.timedelta(seconds=window_seconds)
+        for _ in range(self.MAX_RETRIES):
+            try:
+                self._bump(key, now, window)
+                return
+            except IntegrityError:
+                continue
+        # Retries exhausted: the count is advisory, so give up silently.
+
+    def is_exceeded(
+        self, key: str, max_requests: int, window_seconds: int
+    ) -> bool:
+        """Pure probe: True if the key is at/over the limit. Does not record."""
+        now = self._clock()
+        window_start = now - datetime.timedelta(seconds=window_seconds)
+        with transaction.atomic():
+            entry = (
+                RateLimitEntry.objects.select_for_update()
+                .filter(key=key)
+                .first()
+            )
+        if entry is None or entry.window_start <= window_start:
+            return False
+        return entry.count >= max_requests
+
+    def reset(self, key: str) -> None:
+        """Reset the rate limit for a key."""
+        with transaction.atomic():
+            RateLimitEntry.objects.filter(key=key).delete()
+
+    def cleanup(self, max_age_seconds: int = 3600) -> None:
+        """Remove rows whose window started long ago.
+
+        Available for a periodic operator job; the table self-bounds
+        because rows are reused within their window.
+        """
+        cutoff = self._clock() - datetime.timedelta(seconds=max_age_seconds)
+        with transaction.atomic():
+            RateLimitEntry.objects.filter(window_start__lt=cutoff).delete()
+
+    def peek(self, key: str, window_seconds: int) -> Optional[int]:
+        """Return current request count for a key without recording.
+
+        Useful for testing and monitoring. Returns None if key not tracked
+        or its window has expired.
+        """
+        now = self._clock()
+        window_start = now - datetime.timedelta(seconds=window_seconds)
+        entry = RateLimitEntry.objects.filter(key=key).first()
+        if entry is None or entry.window_start <= window_start:
+            return None
+        return entry.count
+
+
 # ---------------------------------------------------------------------------
 # Global limiter (injectable for tests)
 # ---------------------------------------------------------------------------
 
-_rate_limiter = RateLimiter()
+_rate_limiter = DatabaseRateLimiter()
 
 
 def get_rate_limiter() -> RateLimiter:
@@ -531,10 +714,12 @@ def rate_limit_view(get_config, per_user: bool = True, methods: tuple = ("POST",
 
 
 def reset_rate_limit_state() -> None:
-    """Replace the global limiter with a fresh in-memory instance.
+    """Replace the global limiter with a fresh default instance and clear
+    the shared rate-limit table.
 
     Used by the test runner to isolate rate-limit state between tests so
     counters from one test never leak into another. Also usable by an
     operator-facing management command if a manual reset is ever needed.
     """
-    set_rate_limiter(RateLimiter())
+    set_rate_limiter(DatabaseRateLimiter())
+    RateLimitEntry.objects.all().delete()

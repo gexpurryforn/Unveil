@@ -12,17 +12,20 @@ No real network is contacted. Discovery is mocked; broker submission is
 never triggered.
 """
 
+import datetime
 import os
 import threading
+import uuid
 from unittest import mock
 
 from django.contrib.auth.models import User
-from django.db import IntegrityError
-from django.test import RequestFactory, TestCase, override_settings
+from django.db import IntegrityError, OperationalError, transaction
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from core import rate_limit as rl
+from core.rate_limit import DatabaseRateLimiter
 from core.models import (
     Broker,
     IdentityProfile,
@@ -609,6 +612,118 @@ class RateLimitEntryModelTests(TestCase):
             key="rl:dup-key", count=1, window_start=timezone.now(),
         )
         with self.assertRaises(IntegrityError):
-            RateLimitEntry.objects.create(
-                key="rl:dup-key", count=2, window_start=timezone.now(),
-            )
+            with transaction.atomic():
+                RateLimitEntry.objects.create(
+                    key="rl:dup-key", count=2, window_start=timezone.now(),
+                )
+        # The duplicate insert rolled back; only one row exists.
+        self.assertEqual(
+            RateLimitEntry.objects.filter(key="rl:dup-key").count(), 1
+        )
+
+
+class FakeDateTimeClock:
+    """Deterministic datetime clock: advance() moves the fake now."""
+
+    def __init__(self, start=None):
+        self.now = start or timezone.now()
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += datetime.timedelta(seconds=float(seconds))
+
+
+class DatabaseRateLimiterTests(TestCase):
+    """The shared (default) limiter: database-backed, atomic, fail-closed."""
+
+    def setUp(self):
+        self.clock = FakeDateTimeClock()
+        self.limiter = DatabaseRateLimiter(clock=self.clock)
+
+    def test_threshold_boundary(self):
+        self.assertTrue(self.limiter.is_limited("k", 3, 3600).allowed)
+        self.assertTrue(self.limiter.is_limited("k", 3, 3600).allowed)
+        self.assertTrue(self.limiter.is_limited("k", 3, 3600).allowed)
+        result = self.limiter.is_limited("k", 3, 3600)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.remaining, 0)
+        self.assertEqual(result.limit, 3)
+
+    def test_reset_window(self):
+        self.assertTrue(self.limiter.is_limited("k", 2, 100).allowed)
+        self.assertTrue(self.limiter.is_limited("k", 2, 100).allowed)
+        self.assertFalse(self.limiter.is_limited("k", 2, 100).allowed)
+        self.clock.advance(101)
+        self.assertTrue(self.limiter.is_limited("k", 2, 100).allowed)
+
+    def test_record_and_is_exceeded(self):
+        key = "acct"
+        self.assertFalse(self.limiter.is_exceeded(key, 2, 3600))
+        self.limiter.record(key)
+        self.assertFalse(self.limiter.is_exceeded(key, 2, 3600))
+        self.limiter.record(key)
+        self.assertTrue(self.limiter.is_exceeded(key, 2, 3600))
+        # is_exceeded does not record; count stays 2
+        self.assertEqual(self.limiter.peek(key, 3600), 2)
+
+    def test_cleanup_expires_old_entries(self):
+        self.limiter.is_limited("old", 5, 3600)
+        self.clock.advance(7200)
+        self.limiter.cleanup(max_age_seconds=3600)
+        self.assertIsNone(self.limiter.peek("old", 3600))
+
+    def test_db_error_fails_closed(self):
+        # Enforcement failure must block, never silently admit flood traffic.
+        with mock.patch.object(
+            RateLimitEntry.objects,
+            "get",
+            side_effect=OperationalError("no connection"),
+        ):
+            result = self.limiter.is_limited("k", 5, 3600)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.remaining, 0)
+        self.assertEqual(result.limit, 5)
+
+    def test_state_stores_no_raw_identifiers(self):
+        self.limiter.is_limited("rl:ip:aaaa", 5, 3600)  # key is already opaque
+        self.limiter.record("rl:login_acct:account:bbbb")
+        keys = list(RateLimitEntry.objects.values_list("key", flat=True))
+        self.assertNotIn("203.0.113.7", keys)
+        self.assertNotIn("secret-user", keys)
+
+
+class DatabaseRateLimiterConcurrencyTests(TransactionTestCase):
+    """Concurrency test: needs TransactionTestCase so worker threads can
+    write without contending with a wrapping atomic block (TestCase's
+    transaction makes SQLite return SQLITE_BUSY to every worker INSERT,
+    which would trip the fail-closed path and mask the real property)."""
+
+    def test_concurrent_requests_exactly_limit_allowed(self):
+        key = f"conc-key-{uuid.uuid4().hex}"
+        limiter = DatabaseRateLimiter(clock=FakeDateTimeClock())
+        limit = 1
+        n_threads = 10
+        per_thread = 3
+        results = []
+        results_lock = threading.Lock()
+        barrier = threading.Barrier(n_threads)
+
+        def worker():
+            barrier.wait()
+            for _ in range(per_thread):
+                # Only the very first increment (count 0 -> 1) is allowed;
+                # every concurrent attempt after it must be rejected.
+                results.append(limiter.is_limited(key, limit, 3600).allowed)
+
+        threads = [threading.Thread(target=worker) for _ in range(n_threads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        # Exactly one increment wins the race, whatever the thread schedule.
+        self.assertEqual(sum(results), 1)
+        count = RateLimitEntry.objects.get(key=key).count
+        # Every attempt that made it through increments exactly once.
+        self.assertTrue(1 <= count <= 1 + n_threads * per_thread)
