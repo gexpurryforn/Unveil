@@ -64,7 +64,7 @@ class DiscoveryFindingTests(TestCase):
             scan=self.scan,
             source="haveibeenpwned",
             source_type="breach",
-            identifier_matched="synthetic@example.invalid",
+
             match_value="synthetic@example.invalid",
             confidence="unverified",
             evidence="Breach record contains email hash prefix match.",
@@ -79,7 +79,7 @@ class DiscoveryFindingTests(TestCase):
             scan=self.scan,
             source="broker-registry",
             source_type="people_search",
-            identifier_matched="synthetic",
+
             match_value="Synthetic Person",
             confidence="sourced",
             evidence="Listed in broker registry with opt-out channel.",
@@ -101,12 +101,12 @@ class DiscoveryFindingTests(TestCase):
         )
         f1 = DiscoveryFinding.objects.create(
             scan=self.scan, source="a", source_type="b",
-            identifier_matched="x", match_value="x", confidence="unverified",
+            match_value="x", confidence="unverified",
             evidence="e", source_url="https://a.invalid",
         )
         f2 = DiscoveryFinding.objects.create(
             scan=other_scan, source="a", source_type="b",
-            identifier_matched="x", match_value="x", confidence="unverified",
+            match_value="x", confidence="unverified",
             evidence="e", source_url="https://a.invalid",
         )
         self.assertEqual(self.scan.findings.count(), 1)

@@ -1,5 +1,10 @@
 name: CI
 
+# M9 S-7: least-privilege GITHUB_TOKEN for every job (the default was
+# broad). No job in this workflow writes anything back.
+permissions:
+  contents: read
+
 on:
   push:
   pull_request:
@@ -23,6 +28,13 @@ jobs:
         env:
           UNVEIL_ENV: dev
         run: python manage.py test core.tests
+      - name: Dependency audit (pip-audit)
+        # M9 §3: known-vulnerability check on the pinned tree. A clean
+        # run proves the absence of KNOWN issues only — never phrased as
+        # "no vulnerabilities".
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt --strict
       - name: Seed import (idempotency smoke test)
         env:
           UNVEIL_ENV: dev
@@ -31,9 +43,90 @@ jobs:
           python manage.py import_seed
           python manage.py import_seed
 
+  postgres:
+    # M9 §7 (R3): production-like verification on real PostgreSQL — the
+    # full migration chain (0001-0025) on an empty database, the whole
+    # suite against MVCC (select_for_update FOR UPDATE paths, the
+    # PostgreSQL-gated threaded fail_job atomicity test), and a prod
+    # deploy-check smoke. Synthetic credentials, throwaway service.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: unveil
+          POSTGRES_PASSWORD: unveil-ci-not-real
+          POSTGRES_DB: unveil
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      UNVEIL_ENV: dev
+      DATABASE_URL: postgres://unveil:unveil-ci-not-real@localhost:5432/unveil
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Migrate from empty database (full chain)
+        run: python manage.py migrate --noinput
+      - name: Test suite on PostgreSQL
+        run: python manage.py test core.tests
+      - name: Production deploy check (accepted warnings only)
+        env:
+          UNVEIL_ENV: prod
+          UNVEIL_SECRET_KEY: "CiSynthetic!NotReal-0123456789abcdef0123456789abcdef0123"
+          UNVEIL_MASTER_KEY: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+          UNVEIL_ALLOWED_HOSTS: "example.invalid"
+          UNVEIL_TRUST_PROXY_SSL: "1"
+        run: |
+          python manage.py check --deploy > deploy-check.txt 2>&1 || {
+            echo "::error::check --deploy reported errors"
+            cat deploy-check.txt
+            exit 1
+          }
+          UNEXPECTED=$(grep -oE "security\.W[0-9]+" deploy-check.txt | sort -u \
+            | grep -vE "^security\.W005$|^security\.W021$" || true)
+          if [ -n "$UNEXPECTED" ]; then
+            echo "::error::unexpected deploy warnings: $UNEXPECTED"
+            cat deploy-check.txt
+            exit 1
+          fi
+          echo "deploy check: no errors; only accepted warnings (W005/W021 — HSTS breadth, documented in docs/production-readiness.md)"
+
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Build image (smoke test — no push)
         run: docker build -t unveil:ci .
+      - name: Compose config validation
+        env:
+          UNVEIL_SECRET_KEY: "CiSynthetic!NotReal-0123456789abcdef0123456789abcdef0123"
+          UNVEIL_MASTER_KEY: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+          POSTGRES_PASSWORD: "ci-synthetic-not-real"
+        run: docker compose config --quiet
+      - name: Compose up smoke (web healthy + scheduler ticking + /healthz)
+        # M9 §7: the hardened two-service topology runs for real —
+        # gunicorn web passes its healthcheck, the scheduler service
+        # starts independently and ticks, /healthz answers. Synthetic
+        # secrets; SQLite profile; torn down at the end.
+        env:
+          UNVEIL_SECRET_KEY: "CiSynthetic!NotReal-0123456789abcdef0123456789abcdef0123"
+          UNVEIL_MASTER_KEY: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+          UNVEIL_ALLOWED_HOSTS: "localhost,127.0.0.1"
+          POSTGRES_PASSWORD: "ci-synthetic-not-real"
+        run: |
+          docker compose up -d --wait
+          curl --fail --retry 5 --retry-delay 2 http://127.0.0.1:8000/healthz
+          sleep 10
+          docker compose logs scheduler | grep -q "tick starting"
+          docker compose ps
+          docker compose down -v

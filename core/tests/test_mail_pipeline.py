@@ -90,6 +90,64 @@ class PipelineFixtureMixin:
         )
 
 
+class HostileBytesTests(PipelineFixtureMixin, TestCase):
+    """M9 B-4: invalid-UTF8 header/body bytes must degrade, never crash.
+
+    A hostile or buggy IMAP server (only realistic vector: the
+    user-supplied generic host) can deliver header/body bytes that are
+    not valid UTF-8. The pipeline's contract: no exception, no raw
+    invalid bytes persisted, classification degrades honestly.
+    """
+
+    def setUp(self):
+        self.make_fixtures()
+        self.req = self.make_request(reply_token="abc123")
+
+    def _hostile_message(self):
+        raw = (
+            b"From: privacy@broker.invalid\r\n"
+            b"To: user@example.invalid\r\n"
+            b"Subject: Re: [UVR-abc123] R\xe9moval \xff\xfe\r\n"
+            b"In-Reply-To: <mid-u8@unveil.invalid>\r\n"
+            b"\r\n"
+            b"Hello.\r\n"
+            b"R\xe9moval \xff\xfe bytes in the body\r\n"
+        )
+        return email.message_from_bytes(raw)
+
+    def test_non_utf8_headers_and_body_do_not_crash_pipeline(self):
+        from core.mail.classify import classify
+
+        m = self._hostile_message()
+        SubmissionAttempt.objects.create(
+            removal_request=self.req,
+            channel="email",
+            idempotency_key="k-u8",
+            state="sent",
+            delivery_ref="<mid-u8@unveil.invalid>",
+        )
+        # Linking must not raise (subject token + threading paths).
+        linked = link_message(m, owner=self.owner)
+        self.assertEqual(linked, self.req)
+        # Classification must not raise and stays within the choices.
+        classification, confidence, snippet = classify(m)
+        self.assertIn(
+            classification,
+            ["delivery_failure", "auto_ack", "identity_verification_required",
+             "info_requested", "processing", "rejected", "removal_confirmed",
+             "ambiguous"],
+        )
+        self.assertLessEqual(len(snippet), 500)
+        # Persistence must not raise; the snippet stays bounded and
+        # carries no raw invalid bytes (body decoding uses errors=replace;
+        # no surrogate escapes may leak into stored text).
+        row = persist_inbound(m, request=self.req, connection=None, uid="1")
+        self.assertIsNotNone(row)
+        self.assertLessEqual(len(row.snippet), 500)
+        for surrogate in ("\udcff", "\udcfe"):
+            self.assertNotIn(surrogate, row.snippet)
+
+
 class LinkTests(PipelineFixtureMixin, TestCase):
     def setUp(self):
         self.make_fixtures()
@@ -169,6 +227,26 @@ class LinkTests(PipelineFixtureMixin, TestCase):
             )
         )
         self.assertEqual(link_message(m, owner=self.owner), self.req)
+
+    def test_threading_owner_prefers_own_attempt_when_refs_collide(self):
+        # M9 B-3: delivery_ref is NOT unique — an unordered .first() on
+        # the global query could pick another user's attempt and silently
+        # fail to link the legitimate reply (integrity, not exposure: the
+        # post-filter prevents leaks). The lookup must be owner-scoped
+        # and deterministic.
+        other_req = self.make_request(owner_profile=self.other_profile)
+        # The other user's attempt has the LOWER id and the SAME ref.
+        SubmissionAttempt.objects.create(
+            removal_request=other_req,
+            channel="email",
+            idempotency_key="k-collide-other",
+            state="sent",
+            delivery_ref="<mid-collide@unveil.invalid>",
+        )
+        self._attempt("<mid-collide@unveil.invalid>", "k-collide-mine")
+        m = parse(msg_bytes(in_reply_to="<mid-collide@unveil.invalid>"))
+        self.assertEqual(link_message(m, owner=self.owner), self.req)
+        self.assertEqual(link_message(m, owner=self.other), other_req)
 
     # -- adversarial-review fix #2: bounded thread inspection ----------------
 

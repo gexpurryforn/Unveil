@@ -28,7 +28,7 @@ class DiscoveryViewTests(TestCase):
             scan=self.scan,
             source="broker-registry",
             source_type="people_search",
-            identifier_matched="synthetic",
+
             match_value="Synthetic Person",
             confidence="sourced",
             evidence="Listed in broker registry.",
@@ -60,6 +60,21 @@ class DiscoveryViewTests(TestCase):
         self.assertEqual(len(data["findings"]), 1)
         self.assertEqual(data["findings"][0]["source"], "broker-registry")
         self.assertEqual(data["findings"][0]["confidence"], "sourced")
+
+    def test_scan_detail_broker_link_is_anchor_not_js(self):
+        # M9 A-5: the "Request removal" affordance is a real anchor —
+        # no inline JS event handler (the old onclick interpolated a
+        # value into a JS string inside an HTML attribute: a classic
+        # context-mismatch XSS pattern, safe today only because the
+        # value is not user-controlled). The HTML page is served by
+        # the -html URL; the JSON endpoint is covered above.
+        response = self.client.get(
+            reverse("discovery-scan-detail-html", args=[self.scan.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertNotIn("onclick", content)
+        self.assertIn("broker=broker-registry", content)
 
     def test_scan_create_requires_auth(self):
         self.client.logout()
@@ -119,7 +134,7 @@ class DiscoveryViewTests(TestCase):
             scan=other_scan,
             source="broker-registry",
             source_type="people_search",
-            identifier_matched="x",
+
             match_value="x",
             confidence="sourced",
             evidence="e",

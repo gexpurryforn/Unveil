@@ -346,6 +346,40 @@ class PerUserPollTests(HandlerFixtureMixin, TestCase):
         self.assertEqual(job.status, ScheduledJob.Status.DONE)
         self.assertEqual(len(self.server.connections), 0)
 
+    def test_mid_poll_disconnect_enqueues_no_successor(self):
+        # M9 B-2: connection deleted DURING the poll (after the handler
+        # loaded it). The handler's final state write must be a conditional
+        # UPDATE, not a bare instance save() — Django's save() falls back
+        # to INSERT when its UPDATE matches no rows, which would RESURRECT
+        # the deleted connection (stale cursor + secret ciphertext
+        # re-persisted), silently undo the user's disconnect, and enqueue a
+        # successor that re-polls the removed connection.
+        conn = self.make_connection()
+        job = self.make_job(conn)
+        client = mock.Mock()
+        client.mailbox_status.return_value = ("1", 1)
+
+        def _delete_mid_poll(cursor_uid, max_messages=50):
+            MailboxConnection.objects.filter(pk=conn.pk).delete()
+            return []
+
+        client.fetch_since.side_effect = _delete_mid_poll
+        with mock.patch.object(jobs, "_build_client", return_value=client):
+            jobs.email_poll_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.DONE)
+        # The disconnect STICKS: no resurrection, no successor.
+        self.assertFalse(
+            MailboxConnection.objects.filter(pk=conn.pk).exists()
+        )
+        self.assertFalse(
+            ScheduledJob.objects.filter(
+                job_type="email_poll",
+                status=ScheduledJob.Status.PENDING,
+                payload__connection_id=conn.pk,
+            ).exists()
+        )
+
     def test_no_credentials_in_errors_or_logs(self):
         # Auth failure: fixed-text errors; the credential never lands in
         # stored fields.

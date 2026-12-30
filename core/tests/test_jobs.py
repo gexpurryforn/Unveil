@@ -246,6 +246,129 @@ class JobHandlerTests(TestCase):
         self.assertEqual(req.submission_attempts.count(), 0)
         self.assertEqual(req.state, "APPROVED")
 
+    def test_discovery_run_handler_last_error_redacted(self):
+        # M9 V-3: handler exception text can carry server data; stored
+        # last_error keeps only the exception class name (the project's
+        # own _redacted_error contract, applied consistently).
+        from unittest import mock
+
+        from core.discovery.engine import DiscoveryEngine
+
+        scan = self.make_scan()
+        job = ScheduledJob.objects.create(
+            job_type="discovery_run",
+            payload={"scan_id": scan.pk},
+            dedupe_key="job:discovery:redact",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        with mock.patch.object(
+            DiscoveryEngine,
+            "_execute_into",
+            side_effect=RuntimeError("marker-secret smtp text"),
+        ):
+            discovery_run_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+        self.assertNotIn("marker-secret", job.last_error)
+        self.assertTrue(job.last_error.endswith("RuntimeError"))
+
+    def test_submission_send_handler_last_error_redacted(self):
+        from unittest import mock
+
+        req = self.make_request("APPROVED", "email")
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:redact",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        boom = mock.Mock()
+        boom.submit.side_effect = RuntimeError("marker-secret adapter text")
+        with mock.patch("core.jobs.adapter_for", return_value=boom):
+            submission_send_handler(job)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+        self.assertNotIn("marker-secret", job.last_error)
+        self.assertTrue(job.last_error.endswith("RuntimeError"))
+
+    def test_discovery_recheck_handler_last_error_redacted(self):
+        from unittest import mock
+
+        from core.discovery.engine import DiscoveryEngine
+
+        scan = self.make_scan()
+        job = ScheduledJob.objects.create(
+            job_type="discovery_recheck",
+            payload={"scan_id": scan.pk},
+            dedupe_key="job:recheck:redact",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        with mock.patch.object(
+            DiscoveryEngine,
+            "_execute_into",
+            side_effect=RuntimeError("marker-secret rescan text"),
+        ):
+            discovery_recheck_handler(job)
+        job.refresh_from_db()
+        self.assertNotIn("marker-secret", job.last_error)
+        self.assertTrue(job.last_error.endswith("RuntimeError"))
+
+    def test_handler_uses_stamped_disclosure_plan(self):
+        # M9 S-1: the handler consumes the plan stamped at authorization
+        # time; a field absent from the stamp is not disclosed even when
+        # populated (letter content is otherwise unchanged — the adapter
+        # already filtered to populated fields).
+        req = self.make_request("APPROVED", "email")
+        self.profile.set_payload(
+            {
+                "legal_name": "Stampy Person",
+                "emails": ["stamp@example.invalid"],
+                "date_of_birth": "1900-02-02",
+            }
+        )
+        self.profile.save()
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={
+                "request_id": req.pk,
+                "disclosure_fields": ["legal_name", "emails"],
+            },
+            dedupe_key="job:submit:stamp",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        self.assertEqual(len(mail.outbox), 1)
+        body = mail.outbox[0].body
+        self.assertIn("Stampy Person", body)
+        self.assertNotIn("1900-02-02", body)
+        req.refresh_from_db()
+        self.assertEqual(req.state, "SENT")
+
+    def test_handler_falls_back_without_stamp(self):
+        # M9 S-1: legacy queued jobs (no stamp) keep the historical
+        # all-populated-fields behavior.
+        req = self.make_request("APPROVED", "email")
+        self.profile.set_payload(
+            {"legal_name": "Legacy Person", "date_of_birth": "1888-08-08"}
+        )
+        self.profile.save()
+        job = ScheduledJob.objects.create(
+            job_type="submission_send",
+            payload={"request_id": req.pk},
+            dedupe_key="job:submit:legacy",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        submission_send_handler(job)
+        self.assertEqual(len(mail.outbox), 1)
+        body = mail.outbox[0].body
+        self.assertIn("Legacy Person", body)
+        self.assertIn("1888-08-08", body)
+
     def test_unknown_job_type_fails_permanent(self):
         job = ScheduledJob.objects.create(
             job_type="no_such_type",

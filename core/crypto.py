@@ -14,14 +14,19 @@ Errors are opaque: VaultError never carries key material or plaintext.
 
 import base64
 import hashlib
+import hmac
 import os
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 VERSION = "v1"
 VALID_ENVS = {"dev", "prod"}
 _DEV_FALLBACK_DIGEST = hashlib.sha256(b"unveil-dev-insecure-key").digest()
+# Domain-separation label for the discovery identifier hash (M9 V-2).
+_DISCOVERY_HASH_INFO = b"unveil-discovery-hash-v1"
 
 
 class VaultError(Exception):
@@ -59,6 +64,30 @@ def _load_key() -> bytes:
 def ensure_key_configured() -> None:
     """Validate key configuration at startup (settings import in prod)."""
     _load_key()
+
+
+def identifier_hash(value: str) -> str:
+    """Keyed HMAC-SHA256 over a discovery identifier value (M9 V-2).
+
+    Deterministic per master key — preserves cross-scan dedup — but NOT
+    dictionary-recoverable from the database alone: the pre-M9 unsalted
+    SHA-256 was rainbow-tableable for emails/phones (M9 finding V-2).
+    Key: HKDF-SHA256 derived from ``UNVEIL_MASTER_KEY`` with the
+    domain-separated info label ``_DISCOVERY_HASH_INFO``.
+
+    Rotation caveat: rotating ``UNVEIL_MASTER_KEY`` changes these hashes
+    (same class as ciphertext rotation — dedup across rotation breaks;
+    rotation tooling is not implemented).
+    """
+    master = _load_key()
+    derived = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=None,
+        info=_DISCOVERY_HASH_INFO,
+    ).derive(master)
+    normalized = value.strip().lower().encode("utf-8")
+    return hmac.new(derived, normalized, hashlib.sha256).hexdigest()
 
 
 def encrypt_text(plaintext: str, aad: bytes | None = None) -> str:

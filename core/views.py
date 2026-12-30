@@ -17,6 +17,7 @@ from django.views.generic import CreateView
 
 from .audit import record_event
 from .discovery.engine import DiscoveryEngine
+from .letters import DEFAULT_DISCLOSURE_FIELDS
 from .lifecycle import STATES, transition
 from .models import (
     Broker,
@@ -24,6 +25,7 @@ from .models import (
     DiscoveryScan,
     Exposure,
     IdentityProfile,
+    InboundMessage,
     Jurisdiction,
     RemovalRequest,
     ScheduledJob,
@@ -41,6 +43,7 @@ from .rate_limit import (
     get_submission_limit,
     rate_limit_view,
 )
+from .session_security import delete_user_sessions
 
 
 def healthz(request):
@@ -158,6 +161,21 @@ def delete_account(request):
         if request.user.check_password(request.POST.get("password", "")):
             user = request.user
             record_event(user, "account.delete", "User", user.pk, {})
+            # M9 (V-4): remove the user's inbound messages BEFORE the
+            # cascade — both FKs are SET_NULL, so without this the
+            # classification/snippet rows would survive forever as orphans
+            # (snippets can carry PII beyond the email/phone redaction).
+            # User-scoped: other users' and legacy operator-path messages
+            # (both FKs NULL) are never matched.
+            InboundMessage.objects.filter(
+                Q(mailbox_connection__user=user)
+                | Q(removal_request__profile__owner=user)
+            ).delete()
+            # M9 (V-8): actively remove the user's session rows BEFORE the
+            # cascade — no residual session data referencing a deleted user
+            # may survive (anonymous sessions are never matched). The
+            # subsequent logout() flush is then a no-op on the removed row.
+            delete_user_sessions(user)
             user.delete()
             logout(request)
             return redirect("signup")
@@ -212,12 +230,20 @@ def scan_list(request):
 @require_http_methods(["GET"])
 def scan_detail(request, pk):
     scan = get_object_or_404(DiscoveryScan, pk=pk, user=request.user)
+    # M9 V-1: findings no longer carry the plaintext identifier (the
+    # column was removed); the API keeps the `identifier_matched` key,
+    # sourced once from the scan's encrypted value. Pre-M5 hash-only
+    # scans have no recoverable value — reported as "" honestly.
+    try:
+        scan_identifier = scan.get_identifier_value()
+    except Exception:
+        scan_identifier = ""
     findings = [
         {
             "id": f.pk,
             "source": f.source,
             "source_type": f.source_type,
-            "identifier_matched": f.identifier_matched,
+            "identifier_matched": scan_identifier,
             "match_value": f.match_value,
             "confidence": f.confidence,
             "evidence": f.evidence,
@@ -556,9 +582,23 @@ def removal_request_authorize(request, pk):
             # scheduler (or send_removal --confirm) actually sends it.
             # owner=request.user makes the job count against the per-user
             # pending-job cap and cascade on account deletion.
+            # M9 S-1: the disclosure plan is derived HERE, at authorization
+            # time — the populated payload field NAMES only (no identity
+            # data rides in the job payload). The handler consumes this
+            # stamp; legacy jobs without it fall back to the historical
+            # default.
+            payload = removal_request.profile.get_payload()
+            disclosure_fields = [
+                field
+                for field in DEFAULT_DISCLOSURE_FIELDS
+                if payload.get(field)
+            ]
             ScheduledJob.objects.create_dedupe(
                 job_type="submission_send",
-                payload={"request_id": removal_request.pk},
+                payload={
+                    "request_id": removal_request.pk,
+                    "disclosure_fields": disclosure_fields,
+                },
                 dedupe_key=f"submit:{removal_request.pk}:{int(removal_request.approved_at.timestamp())}",
                 run_at=timezone.now(),
                 owner=request.user,

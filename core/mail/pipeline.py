@@ -168,12 +168,18 @@ def link_message(message, owner=None):
         # threading matching actually works. M5's stripped-token-only
         # lookup could never match its own bracketed storage — a latent
         # mismatch no test exercised; pinned by test_mail_pipeline.
-        attempt = (
-            SubmissionAttempt.objects.filter(
-                Q(delivery_ref=token) | Q(delivery_ref=f"<{token}>")
-            )
-            .first()
+        #
+        # M9 B-3: delivery_ref is NOT unique. The old unordered .first()
+        # on the global query could pick another user's attempt and
+        # silently fail to link the legitimate reply (integrity, not
+        # exposure — the owner post-filter prevented leaks). The owner
+        # scope is now enforced in SQL and the pick is deterministic.
+        qs = SubmissionAttempt.objects.filter(
+            Q(delivery_ref=token) | Q(delivery_ref=f"<{token}>")
         )
+        if owner is not None:
+            qs = qs.filter(removal_request__profile__owner=owner)
+        attempt = qs.order_by("id").first()
         if attempt is None:
             continue
         req = attempt.removal_request

@@ -91,7 +91,7 @@ def discovery_run_handler(job):
         job.complete()
     except Exception as exc:
         logger.exception("discovery_run failed for job %s", job.pk)
-        job.fail("transient", str(exc)[:200])
+        job.fail("transient", _redacted_error(exc))
 
 
 @register_handler("submission_send")
@@ -126,15 +126,26 @@ def submission_send_handler(job):
         job.complete()
         return
 
-    plan = DisclosurePlan(
-        fields=["legal_name", "emails", "phones", "addresses", "date_of_birth"],
-        letter="",
+    # M9 S-1: consume the disclosure plan stamped at authorization time
+    # (populated payload field names; no identity data in the payload).
+    # Legacy jobs (pre-M9, no stamp) fall back to the historical default
+    # — the adapter filters to populated fields either way, so letter
+    # content is unchanged. An explicitly stamped empty list is honored
+    # (the adapter then fails honestly with "no disclosable fields").
+    from core.letters import DEFAULT_DISCLOSURE_FIELDS
+
+    stamped = job.payload.get("disclosure_fields")
+    fields = (
+        list(DEFAULT_DISCLOSURE_FIELDS)
+        if stamped is None
+        else list(stamped)
     )
+    plan = DisclosurePlan(fields=fields, letter="")
     try:
         result = adapter.submit(req, plan, approval=None)
     except Exception as exc:
         logger.exception("submission_send failed for job %s", job.pk)
-        job.fail("transient", str(exc)[:200])
+        job.fail("transient", _redacted_error(exc))
         return
 
     if result.ok:
@@ -270,10 +281,24 @@ def _maybe_refresh_oauth(connection, bundle):
 
 
 def _reschedule(connection, job):
-    """Enqueue the guarded successor poll (skips errored connections)."""
+    """Enqueue the guarded successor poll (skips errored connections).
+
+    M9 B-2: re-check that the connection row still exists — if the
+    connection was deleted mid-poll, the successor would reference a pk
+    that no longer exists. The next run would no-op (the handler
+    completes such jobs), so the orphan is harmless, but the chain
+    bookkeeping would lie; skipping keeps it honest.
+    """
     from core.mail.pipeline import enqueue_mailbox_poll
 
     if connection.status == MailboxConnection.Status.ERROR:
+        return
+    if not MailboxConnection.objects.filter(pk=connection.pk).exists():
+        logger.info(
+            "email_poll job %s: connection deleted mid-poll; "
+            "no successor enqueued",
+            job.pk,
+        )
         return
     run_at = timezone.now() + _poll_interval()
     enqueue_mailbox_poll(
@@ -500,7 +525,34 @@ def _poll_connection(job):
         connection.consecutive_auth_failures = 0
         if connection.status == MailboxConnection.Status.UNVERIFIED:
             connection.status = MailboxConnection.Status.ACTIVE
-        connection.save()
+        # M9 B-2: persist the poll outcome with a CONDITIONAL UPDATE —
+        # never a bare instance save(). Django's save() falls back to an
+        # INSERT when its UPDATE matches no rows (base.py: "If possible,
+        # try an UPDATE. If that doesn't update anything, do an INSERT."),
+        # so a bare save() would RESURRECT a connection deleted mid-poll:
+        # stale cursor + status, the secret ciphertext re-persisted, the
+        # user's disconnect silently undone, and a successor job re-polling
+        # a connection they just removed. The rowcount tells us whether the
+        # row still exists; secret is deliberately NOT in the update set.
+        still_exists = MailboxConnection.objects.filter(
+            pk=connection.pk
+        ).update(
+            last_uid=connection.last_uid,
+            last_sync_at=connection.last_sync_at,
+            last_sync_status=connection.last_sync_status,
+            last_error=connection.last_error,
+            consecutive_auth_failures=connection.consecutive_auth_failures,
+            status=connection.status,
+            uid_validity=connection.uid_validity,
+        )
+        if not still_exists:
+            logger.info(
+                "email_poll job %s: connection deleted mid-poll; sync "
+                "state not persisted, no successor enqueued",
+                job.pk,
+            )
+            job.complete()
+            return
         logger.info(
             "email_poll job %s (connection %s): fetched %d, linked %d, "
             "dropped %d, persisted %d, transitions %d, oversized %d",
@@ -768,7 +820,7 @@ def discovery_recheck_handler(job):
         job.complete()
     except Exception as exc:
         logger.exception("discovery_recheck failed for job %s", job.pk)
-        job.fail("transient", str(exc)[:200])
+        job.fail("transient", _redacted_error(exc))
 
 
 def dispatch(job):

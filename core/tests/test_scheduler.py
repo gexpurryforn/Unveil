@@ -1,7 +1,11 @@
 """Tests for the persistent tick-loop scheduler (M5)."""
 
+import threading
+import unittest
+
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.db import connection
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from core.models import ScheduledJob
@@ -120,3 +124,137 @@ class SchedulerLifecycleTests(TestCase):
         job.refresh_from_db()
         self.assertEqual(job.status, ScheduledJob.Status.PENDING)
         self.assertIn("transient", job.last_error)
+
+
+class FailJobAtomicityTests(TestCase):
+    """M9 S-8: the attempt counter must be incremented atomically.
+
+    A bare ``job.attempts += 1; job.save()`` is a read-modify-write:
+    concurrent fail_job calls (or a fail racing a lease steal) lose
+    increments, which can keep a job retrying past its cap.
+
+    Ruling (ledgered): a 16-thread SQLite version of this test was
+    tried first and is environment-limited — SQLite raises
+    "database table is locked" under the burst instead of queueing
+    (the old code failed the same way), so it cannot pin the property
+    deterministically on the dev backend. The SQL-mechanism pin below
+    is deterministic on every backend (the increment must be column
+    arithmetic, never a bound literal), and the true threaded test
+    runs on PostgreSQL — the production backend — in
+    FailJobThreadedAtomicityTests below (skipped locally).
+    """
+
+    def test_fail_job_increment_is_atomic_sql(self):
+        import re
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        job = ScheduledJob.objects.create(
+            job_type="discovery_run",
+            payload={},
+            dedupe_key="lifecycle:atomic-sql",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        with CaptureQueriesContext(connection) as ctx:
+            ScheduledJob.fail_job(job.pk, "transient", "race probe")
+        updates = [
+            q["sql"]
+            for q in ctx.captured_queries
+            if q["sql"].upper().startswith("UPDATE")
+            and "CORE_SCHEDULEDJOB" in q["sql"].upper()
+        ]
+        self.assertTrue(updates, "fail_job must issue an UPDATE")
+
+        def _normalize(sql):
+            # Strip identifier quotes and the table prefix so the check
+            # is backend-agnostic: SQLite renders F() as
+            # "attempts" = ("core_scheduledjob"."attempts" + 1),
+            # PostgreSQL as attempts = core_scheduledjob.attempts + 1
+            # or attempts = attempts + 1.
+            sql = sql.replace('"', "")
+            return re.sub(r"core_scheduledjob\.", "", sql, flags=re.IGNORECASE)
+
+        # The increment must be column arithmetic (F()), never a bound
+        # literal value written from a stale Python-side read.
+        atomic = re.compile(
+            r"attempts\s*=\s*\(?\s*attempts\s*\+", re.IGNORECASE
+        )
+        self.assertTrue(
+            any(atomic.search(_normalize(sql)) for sql in updates),
+            f"expected an atomic attempts increment, got: {updates}",
+        )
+        # Correctness is preserved (the sequential path still works).
+        job.refresh_from_db()
+        self.assertEqual(job.attempts, 1)
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+
+class FailJobThreadedAtomicityTests(TransactionTestCase):
+    """M9 S-8 (PostgreSQL only): concurrent fail_job calls are exact.
+
+    Ruling (ledgered, from two CI-first-verification iterations):
+    main-thread-created rows are NOT visible to worker connections on
+    PostgreSQL under the test framework's transaction handling (the
+    framework's main connection holds an open transaction; the workers'
+    fresh connections use MVCC snapshots that exclude it — observed:
+    attempts stayed 0, and an explicit ``connection.commit()`` raised
+    TransactionManagementError inside the active atomic block). The
+    proven pattern in this codebase is M7's DatabaseRateLimiter-
+    ConcurrencyTests: worker threads create/act through their own
+    fresh autocommit connections. So worker 0 creates the job (visible
+    immediately), publishes the pk, and all 16 threads fail it; each
+    worker closes its connection so DROP DATABASE at teardown does not
+    fail with ObjectInUse. The main thread's final read sees everything
+    (PostgreSQL READ COMMITTED: per-statement snapshots).
+    """
+
+    @unittest.skipUnless(
+        connection.vendor == "postgresql",
+        "threaded write-concurrency pin runs on PostgreSQL (CI); "
+        "SQLite table-locks make it non-deterministic locally",
+    )
+    def test_concurrent_fail_job_increments_are_exact(self):
+        import uuid as uuid_module
+
+        threads_count = 16
+        barrier = threading.Barrier(threads_count)
+        pk_box = {}
+        pk_ready = threading.Event()
+
+        def run_worker(idx):
+            try:
+                barrier.wait()
+                if idx == 0:
+                    job = ScheduledJob.objects.create(
+                        job_type="discovery_run",
+                        payload={},
+                        dedupe_key=f"lifecycle:atomic-threads:{uuid_module.uuid4().hex}",
+                        run_at=timezone.now(),
+                        status=ScheduledJob.Status.RUNNING,
+                    )
+                    pk_box["pk"] = job.pk
+                    pk_ready.set()
+                elif not pk_ready.wait(timeout=10):
+                    raise RuntimeError("job pk never published")
+                ScheduledJob.fail_job(pk_box["pk"], "transient", "race probe")
+            finally:
+                # Release this thread's connection before teardown.
+                connection.close()
+
+        threads = [
+            threading.Thread(target=run_worker, args=(i,))
+            for i in range(threads_count)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+        # Give PostgreSQL a moment to release connections before teardown
+        # (avoids "database is being accessed by other users" on DROP DATABASE).
+        import time
+        time.sleep(0.5)
+        # Close the main thread's connection too.
+        connection.close()
+        job = ScheduledJob.objects.get(pk=pk_box["pk"])
+        self.assertEqual(job.attempts, threads_count)

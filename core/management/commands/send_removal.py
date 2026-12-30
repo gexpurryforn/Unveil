@@ -10,7 +10,7 @@ from django.core.mail import EmailMessage
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from core.letters import build_deletion_email
+from core.letters import DEFAULT_DISCLOSURE_FIELDS, build_deletion_email
 from core.lifecycle import transition
 from core.models import RemovalRequest
 from core.rate_limit import BUDGET_DEGRADED, BUDGET_OK, email_budget_state
@@ -73,10 +73,14 @@ class Command(BaseCommand):
         ).select_related("profile", "broker", "jurisdiction")
 
     def _email_recipient(self, broker):
+        # M9 S-2: mirrors the adapter policy (adapters/email.py
+        # _recipient): a DOCUMENTED email channel value is required.
+        # ``privacy_email`` is display-only (M6 ruling — it may be a
+        # support/general address) and is never used as a recipient.
         for channel in broker.submission_channels or []:
             if channel.get("channel") == "email" and channel.get("value"):
                 return channel["value"]
-        return broker.privacy_email or ""
+        return ""
 
     def approve_and_send(self, request_id):
         try:
@@ -85,8 +89,16 @@ class Command(BaseCommand):
             ).get(pk=request_id)
         except RemovalRequest.DoesNotExist:
             raise CommandError(f"No removal request with id {request_id}")
-        transition(req, "APPROVED", actor=None, now=timezone.now())
-        self.stdout.write(f"Approved request {request_id}")
+        # M9 S-3: record the request owner as the transition actor —
+        # approved_by is stamped and the audit trail is not actor-less.
+        # The CLI has no per-operator authentication (documented
+        # limitation), so the output states whose behalf this runs.
+        owner = req.profile.owner
+        transition(req, "APPROVED", actor=owner, now=timezone.now())
+        self.stdout.write(
+            f"Approved request {request_id} on behalf of {owner.username} "
+            f"(operator CLI; per-operator CLI auth is a documented limitation)"
+        )
         self.send_one(req)
 
     def send_due(self):
@@ -104,16 +116,19 @@ class Command(BaseCommand):
             )
             return False
         recipient = self._email_recipient(req.broker)
+        if not recipient:
+            # M9 S-2: no documented email recipient — skip honestly
+            # (privacy_email is display-only, M6 ruling). Mirrors the
+            # adapter's PERMANENT "no recipient" result.
+            self.stdout.write(
+                f"  #{req.pk} {req.broker.name}: no documented email "
+                f"recipient, skipping"
+            )
+            return False
         payload = req.profile.get_payload()
         disclose = [
             field
-            for field in (
-                "legal_name",
-                "emails",
-                "phones",
-                "addresses",
-                "date_of_birth",
-            )
+            for field in DEFAULT_DISCLOSURE_FIELDS
             if field in payload and payload[field]
         ]
         if not disclose:
@@ -148,7 +163,7 @@ class Command(BaseCommand):
             subject=subject,
             body=body,
             from_email=None,
-            to=[recipient] if recipient else [],
+            to=[recipient],
         )
         email.send(fail_silently=False)
         transition(req, "SENT", actor=None, now=timezone.now())

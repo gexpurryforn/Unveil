@@ -141,3 +141,61 @@ class ClientConnectTests(TestCase):
         client.connect()
         client.close()
         client.close()  # double close
+
+
+class LegacyFetchTests(TestCase):
+    """Legacy \\Seen workflow size bounding (M9 B-1).
+
+    The fake IMAP server speaks the UID dialect only, so the legacy
+    sequence-number path is tested against a command-recording double:
+    what matters is the wire contract — an oversized message must never
+    be downloaded (RFC822 fetch) after its RFC822.SIZE is known to be
+    over the cap.
+    """
+
+    class _RecordingConn:
+        def __init__(self, sizes, body=b"hello"):
+            self.sizes = sizes          # uid bytes -> server-reported size
+            self.body = body            # bytes returned for any RFC822 fetch
+            self.fetches = []           # (uid bytes, items str)
+
+        def search(self, charset, criterion):
+            return ("OK", [b" ".join(self.sizes.keys())])
+
+        def fetch(self, uid, items):
+            self.fetches.append((uid, items))
+            if "RFC822.SIZE" in items:
+                size = self.sizes[uid]
+                return ("OK", [f"* 1 FETCH (RFC822.SIZE {size})".encode()])
+            return ("OK", [(b"1 (RFC822)", self.body)])
+
+        def store(self, *args):
+            pass
+
+    def _client_with(self, conn):
+        from core.mail.client import RealImapClient
+
+        client = RealImapClient("127.0.0.1", 993, "u", "p")
+        client._conn = conn  # skip the legacy connect handshake
+        return client
+
+    def test_fetch_unseen_skips_oversized_without_download(self):
+        conn = self._RecordingConn({b"1": 5, b"2": 999999})
+        client = self._client_with(conn)
+        messages = client.fetch_unseen(max_size_bytes=256 * 1024)
+        # Only the small message is returned...
+        self.assertEqual([uid for uid, _ in messages], ["1"])
+        # ...and the oversized one NEVER crosses the wire: no RFC822
+        # (full download) fetch for uid 2, only its size probe.
+        full_fetches = [
+            uid for uid, items in conn.fetches if items == "(RFC822)"
+        ]
+        self.assertEqual(full_fetches, [b"1"])
+
+    def test_fetch_unseen_still_skips_lying_size_server(self):
+        # Defense in depth: a server that LIES about the size (reports
+        # small, sends big) is still bounded by the post-download check.
+        conn = self._RecordingConn({b"1": 5}, body=b"x" * (300 * 1024))
+        client = self._client_with(conn)
+        messages = client.fetch_unseen(max_size_bytes=256 * 1024)
+        self.assertEqual(messages, [])

@@ -6,22 +6,20 @@ pure (input -> list[FindingDraft]); the engine handles persistence,
 deduplication, and status transitions.
 
 Privacy: identifier values are never stored plaintext — the encrypted
-value is bound to the owning user via AAD on DiscoveryScan, and plaintext
-exists only in memory during execution.
+value is bound to the owning user via AAD on DiscoveryScan, the dedup
+hash is a keyed HMAC (M9 V-2, not the old unsalted SHA-256), findings
+carry no copy of the identifier (the column was removed in M9 V-1), and
+plaintext exists only in memory during execution.
 """
 
-import hashlib
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.conf import settings
 from django.utils import timezone
 
+from core.crypto import identifier_hash
 from core.discovery.adapters import FindingDraft
 from core.models import DiscoveryFinding, DiscoveryScan
-
-
-def _hash_identifier(value: str) -> str:
-    return hashlib.sha256(value.strip().lower().encode("utf-8")).hexdigest()
 
 
 class DiscoveryEngine:
@@ -50,7 +48,7 @@ class DiscoveryEngine:
         scan = DiscoveryScan.objects.create(
             user=user,
             identifier_type=identifier_type,
-            identifier_value_hash=_hash_identifier(identifier_value),
+            identifier_value_hash=identifier_hash(identifier_value),
         )
         scan.set_identifier_value(identifier_value)
         scan.status = "running"
@@ -139,7 +137,11 @@ class DiscoveryEngine:
             return True, None, "", duration_ms, drafts or []
         except Exception as exc:  # one adapter must not kill the whole scan
             duration_ms = int((time.monotonic() - start) * 1000)
-            message = str(exc)[:200]
+            # M9 V-3: adapter exception text can carry server data; stored
+            # scan state keeps only the exception class name (adapter_results
+            # is served in the owner-only JSON API). Full tracebacks go to
+            # the server log only.
+            message = type(exc).__name__[:100]
             error_class = "transient"
             return False, error_class, message, duration_ms, []
 
@@ -162,12 +164,15 @@ class DiscoveryEngine:
             if key in seen:
                 continue
             seen.add(key)
+            # M9 V-1: identifier_matched is NOT persisted — the column was
+            # removed (it always duplicated the scan's encrypted identifier,
+            # readable via scan.get_identifier_value()). The draft field
+            # remains in FindingDraft for adapter-contract stability.
             created.append(
                 DiscoveryFinding(
                     scan=scan,
                     source=draft.source,
                     source_type=draft.source_type,
-                    identifier_matched=draft.identifier_matched,
                     match_value=draft.match_value,
                     confidence=draft.confidence,
                     evidence=draft.evidence,

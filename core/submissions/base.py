@@ -83,11 +83,17 @@ class SubmissionAdapter:
     def submit(self, req, plan: DisclosurePlan, *, approval) -> SubmissionResult:
         """Send the request through this channel.
 
-        ``approval`` is the user/actor who approved the request; the
-        adapter must re-check authorization inside its own transaction and
-        must not trust a stale job payload. Returns a SubmissionResult;
-        never raises for expected delivery outcomes — those are classified
-        into ``error_class`` instead.
+        ``approval`` is the user/actor who approved the request. The real
+        authorization gate is re-checked inside the adapter's own
+        transaction via ``validate()``: the APPROVED state and approval
+        stamps are re-read from the database, never trusted from the job
+        payload (M9 S-13 clarification — the scheduler passes
+        ``approval=None`` because actor binding is enforced at enqueue
+        time (authorize view + ``lifecycle.transition``) and re-verified
+        at execution time by the database state check; the parameter is
+        informational for adapters that want the actor identity).
+        Returns a SubmissionResult; never raises for expected delivery
+        outcomes — those are classified into ``error_class`` instead.
         """
 
         raise NotImplementedError()

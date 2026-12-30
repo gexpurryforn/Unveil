@@ -133,6 +133,16 @@ optional PostgreSQL profile is included. Put TLS in front (reverse
 proxy) before exposing beyond localhost — checklist in
 `docs/architecture.md` / `docs/security/threat-model.md`.
 
+The compose stack runs two services sharing one database: **app**
+(gunicorn, non-root, `UNVEIL_WEB_WORKERS` workers, default 2) and
+**scheduler** (`manage.py tick --interval 60` — deadline reminders,
+mailbox polls, submission sends, discovery re-checks). Multi-worker is
+safe by design: rate-limit counters are database-backed (M7) and job
+claims are atomic (M5). Rate-limit headers and `/healthz` behave the
+same across workers. For a PostgreSQL install, point the shared
+`DATABASE_URL` at the `db` service (see the compose comment); backup
+and restore procedures are in `docs/production-readiness.md`.
+
 ## How it works (target design)
 
 Identity profile (encrypted) → exposure discovery → jurisdiction-aware
