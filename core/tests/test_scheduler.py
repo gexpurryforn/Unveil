@@ -1,6 +1,10 @@
 """Tests for the persistent tick-loop scheduler (M5)."""
 
+import threading
+import unittest
+
 from django.contrib.auth.models import User
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -120,3 +124,99 @@ class SchedulerLifecycleTests(TestCase):
         job.refresh_from_db()
         self.assertEqual(job.status, ScheduledJob.Status.PENDING)
         self.assertIn("transient", job.last_error)
+
+
+class FailJobAtomicityTests(TestCase):
+    """M9 S-8: the attempt counter must be incremented atomically.
+
+    A bare ``job.attempts += 1; job.save()`` is a read-modify-write:
+    concurrent fail_job calls (or a fail racing a lease steal) lose
+    increments, which can keep a job retrying past its cap.
+
+    Ruling (ledgered): a 16-thread SQLite version of this test was
+    tried first and is environment-limited — SQLite raises
+    "database table is locked" under the burst instead of queueing
+    (the old code failed the same way), so it cannot pin the property
+    deterministically on the dev backend. The SQL-mechanism pin below
+    is deterministic on every backend (the increment must be column
+    arithmetic, never a bound literal), and the true threaded test
+    runs on PostgreSQL — the production backend — via the CI postgres
+    job (skipped locally).
+    """
+
+    def test_fail_job_increment_is_atomic_sql(self):
+        import re
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        job = ScheduledJob.objects.create(
+            job_type="discovery_run",
+            payload={},
+            dedupe_key="lifecycle:atomic-sql",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        with CaptureQueriesContext(connection) as ctx:
+            ScheduledJob.fail_job(job.pk, "transient", "race probe")
+        updates = [
+            q["sql"]
+            for q in ctx.captured_queries
+            if q["sql"].upper().startswith("UPDATE")
+            and "CORE_SCHEDULEDJOB" in q["sql"].upper()
+        ]
+        self.assertTrue(updates, "fail_job must issue an UPDATE")
+
+        def _normalize(sql):
+            # Strip identifier quotes and the table prefix so the check
+            # is backend-agnostic: SQLite renders F() as
+            # "attempts" = ("core_scheduledjob"."attempts" + 1),
+            # PostgreSQL as attempts = core_scheduledjob.attempts + 1
+            # or attempts = attempts + 1.
+            sql = sql.replace('"', "")
+            return re.sub(r"core_scheduledjob\.", "", sql, flags=re.IGNORECASE)
+
+        # The increment must be column arithmetic (F()), never a bound
+        # literal value written from a stale Python-side read.
+        atomic = re.compile(
+            r"attempts\s*=\s*\(?\s*attempts\s*\+", re.IGNORECASE
+        )
+        self.assertTrue(
+            any(atomic.search(_normalize(sql)) for sql in updates),
+            f"expected an atomic attempts increment, got: {updates}",
+        )
+        # Correctness is preserved (the sequential path still works).
+        job.refresh_from_db()
+        self.assertEqual(job.attempts, 1)
+        self.assertEqual(job.status, ScheduledJob.Status.PENDING)
+
+    @unittest.skipUnless(
+        connection.vendor == "postgresql",
+        "threaded write-concurrency pin runs on PostgreSQL (CI); "
+        "SQLite table-locks make it non-deterministic locally",
+    )
+    def test_concurrent_fail_job_increments_are_exact(self):
+        job = ScheduledJob.objects.create(
+            job_type="discovery_run",
+            payload={},
+            dedupe_key="lifecycle:atomic-threads",
+            run_at=timezone.now(),
+            status=ScheduledJob.Status.RUNNING,
+        )
+        threads_count = 16
+        barrier = threading.Barrier(threads_count)
+
+        def fail_once():
+            barrier.wait()
+            ScheduledJob.fail_job(job.pk, "transient", "race probe")
+
+        threads = [
+            threading.Thread(target=fail_once)
+            for _ in range(threads_count)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+        job.refresh_from_db()
+        self.assertEqual(job.attempts, threads_count)

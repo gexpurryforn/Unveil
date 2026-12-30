@@ -1,9 +1,11 @@
 """Breach discovery adapter (M4a).
 
-Uses Have I Been Pwned k-anonymity range search: only the first 6
-characters of the SHA-1 hash of the normalized email are sent to HIBP;
-matching is completed locally. Without UNVEIL_HIBP_API_KEY the adapter
-skips gracefully — HIBP is optional, never mandatory.
+Uses Have I Been Pwned k-anonymity range search: only the first 5
+characters of the SHA-1 hash of the normalized email are sent to HIBP
+(M9 S-11: the doc previously said 6; the code has always used 5 —
+``sha1[:5]``); matching is completed locally. Without
+UNVEIL_HIBP_API_KEY the adapter skips gracefully — HIBP is optional,
+never mandatory.
 
 Privacy: the full email address is never transmitted to HIBP in
 k-anonymity mode. Unrelated hash suffixes returned by HIBP are discarded

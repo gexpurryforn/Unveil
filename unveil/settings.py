@@ -160,7 +160,8 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 # Optional Have I Been Pwned k-anonymity breach lookup (M4). Not required;
 # the breach adapter skips gracefully when unset. Never send raw email to
-# HIBP — only the first 6 hex chars of the SHA-1 hash (k-anonymity).
+# HIBP — only the first 5 hex chars of the SHA-1 hash (k-anonymity; M9
+# S-11 doc correction — the code has always used 5).
 UNVEIL_HIBP_API_KEY = os.environ.get("UNVEIL_HIBP_API_KEY", "")
 
 # ---------------------------------------------------------------------------

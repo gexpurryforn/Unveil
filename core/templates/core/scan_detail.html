@@ -44,7 +44,10 @@
                 {% if finding.removal_request %}
                   <a href="{% url 'removal-request-detail' finding.removal_request.pk %}" class="btn btn-ghost btn-sm">View removal</a>
                 {% else %}
-                  <button class="btn btn-accent btn-sm" onclick="location.href='{% url 'removal-request-create' %}?broker={{ finding.source }}'">Request removal</button>
+                  {# M9 A-5: real anchor, no inline JS event handler (the #}
+                  {# old onclick interpolated a value into a JS string #}
+                  {# inside an attribute — a context-mismatch XSS pattern). #}
+                  <a href="{% url 'removal-request-create' %}?broker={{ finding.source|urlencode }}" class="btn btn-accent btn-sm">Request removal</a>
                 {% endif %}
                 <form method="post" action="{% url 'discovery-finding-dismiss' finding.pk %}" class="inline">
                   {% csrf_token %}

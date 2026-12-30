@@ -75,6 +75,7 @@ class Command(BaseCommand):
 
         while True:
             self._prune_rate_limits()
+            self._ensure_daily_reminder_job()
             claimed = ScheduledJob.claim_jobs(
                 worker_id, batch=max_jobs, job_type=job_type
             )
@@ -105,6 +106,28 @@ class Command(BaseCommand):
             logger.warning(
                 "rate-limit cleanup failed: %s", type(exc).__name__
             )
+
+    @staticmethod
+    def _ensure_daily_reminder_job() -> None:
+        """Ensure exactly one deadline_followup job exists per UTC day.
+
+        M9 S-6: the handler existed and was tested, but nothing in
+        production ever enqueued it — the documented reminder automation
+        ("required for scheduled automation (reminders, ...)") was dead
+        code. A daily system job (owner NULL — not tied to any user's
+        queue or cap; per-date dedupe key) makes the advertised
+        capability real. The handler's once-per-day audit dedupe bounds
+        mail to one reminder per request per day; reminder content is
+        state + deadline + link only (no identity data).
+        """
+        today = timezone.now().strftime("%Y%m%d")
+        ScheduledJob.objects.create_dedupe(
+            job_type="deadline_followup",
+            payload={},
+            dedupe_key=f"deadline:{today}",
+            run_at=timezone.now(),
+            owner=None,
+        )
 
     @staticmethod
     def _default_worker_id():

@@ -36,3 +36,29 @@ class TickCommandTests(TestCase):
         # Second worker gets nothing
         second = ScheduledJob.claim_jobs("worker-b", batch=5)
         self.assertEqual(len(second), 0)
+
+
+class DeadlineReminderJobTests(TestCase):
+    """M9 S-6: the documented reminder automation must be real.
+
+    The deadline_followup handler existed and was tested, but nothing in
+    production ever enqueued it — dead code behind documented behavior.
+    Each tick pass ensures exactly one system job per UTC day.
+    """
+
+    def test_tick_creates_one_daily_deadline_job(self):
+        call_command("tick", "--once", "--worker-id", "test-worker")
+        jobs = ScheduledJob.objects.filter(job_type="deadline_followup")
+        self.assertEqual(jobs.count(), 1)
+        today = timezone.now().strftime("%Y%m%d")
+        self.assertEqual(jobs.first().dedupe_key, f"deadline:{today}")
+        # System job: no owner (not tied to any user's queue/cap).
+        self.assertIsNone(jobs.first().owner)
+
+    def test_second_pass_same_day_does_not_duplicate(self):
+        call_command("tick", "--once", "--worker-id", "test-worker")
+        call_command("tick", "--once", "--worker-id", "test-worker")
+        self.assertEqual(
+            ScheduledJob.objects.filter(job_type="deadline_followup").count(),
+            1,
+        )

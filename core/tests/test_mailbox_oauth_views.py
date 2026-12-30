@@ -212,6 +212,24 @@ class OAuthViewsTests(TestCase):
         self.assertEqual(self.oath.recorded, [])
         self.assertEqual(MailboxConnection.objects.count(), 0)
 
+    def test_callback_state_check_is_constant_time(self):
+        # M9 A-6: the state comparison goes through
+        # hmac.compare_digest. Forcing the comparison to fail must
+        # reject the callback even when the state is syntactically
+        # valid — proving the decision runs through the constant-time
+        # primitive, not a plain !=.
+        from unittest import mock
+
+        start = self._start()
+        state = self._consent_query(start)["state"][0]
+        with mock.patch(
+            "core.mailbox_views.hmac.compare_digest", return_value=False
+        ):
+            response = self._callback(state)
+        self.assertIn("oauth=error", response.url)
+        self.assertEqual(self.oath.recorded, [])
+        self.assertEqual(MailboxConnection.objects.count(), 0)
+
     def test_callback_provider_mismatch_rejected(self):
         start = self._start()
         state = self._consent_query(start)["state"][0]

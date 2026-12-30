@@ -742,21 +742,43 @@ class ScheduledJobManager(models.Manager):
         )
 
     def fail_job(self, job_id, error_class, message_redacted):
+        # M9 S-8: the attempt counter is incremented atomically via
+        # F() in a SINGLE statement — the old read-modify-write
+        # (first() -> job.attempts += 1 -> save()) lost increments when
+        # a concurrent fail or lease steal raced this update (16
+        # concurrent failures on the old code collapsed to attempts=1),
+        # which could keep a job retrying past its cap. The terminal /
+        # backoff decision uses attempts_after = pre-read + 1; under a
+        # true race the derived schedule fields are last-writer-wins —
+        # the counter itself stays exact. A row that vanished between
+        # the read and the update simply isn't updated (no resurrection:
+        # queryset .update() never inserts).
+        from django.db.models import F
+
         job = self.filter(pk=job_id).first()
         if not job:
             return
-        job.attempts += 1
-        job.last_error = f"{error_class}: {message_redacted}"[:500]
-        if error_class in ("permanent", "ambiguous") or job.attempts >= job.max_attempts:
-            job.status = ScheduledJob.Status.FAILED
-            job.finished_at = timezone.now()
+        attempts_after = job.attempts + 1
+        last_error = f"{error_class}: {message_redacted}"[:500]
+        updates = {"attempts": F("attempts") + 1, "last_error": last_error}
+        if (
+            error_class in ("permanent", "ambiguous")
+            or attempts_after >= job.max_attempts
+        ):
+            updates["status"] = ScheduledJob.Status.FAILED
+            updates["finished_at"] = timezone.now()
         else:
-            job.status = ScheduledJob.Status.PENDING
-            job.locked_at = None
-            job.locked_by = ""
-            backoff_seconds = min(2 ** job.attempts * 10, 3600)
-            job.run_at = timezone.now() + timezone.timedelta(seconds=backoff_seconds)
-        job.save()
+            backoff_seconds = min(2 ** attempts_after * 10, 3600)
+            updates.update(
+                {
+                    "status": ScheduledJob.Status.PENDING,
+                    "locked_at": None,
+                    "locked_by": "",
+                    "run_at": timezone.now()
+                    + timezone.timedelta(seconds=backoff_seconds),
+                }
+            )
+        self.filter(pk=job_id).update(**updates)
 
     def release_job(self, job_id):
         self.filter(pk=job_id).update(

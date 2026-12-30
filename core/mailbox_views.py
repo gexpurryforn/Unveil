@@ -17,6 +17,7 @@ go through the ``_trial_client`` seam and revocation through
 ``core.mail.oauth.revoke_google``.
 """
 
+import hmac
 import json
 import logging
 import secrets as pysecrets
@@ -384,7 +385,10 @@ def mailbox_oauth_callback(request, slug):
     if blob.get("user_id") != request.user.pk:
         return _fail("user-mismatch")
     state = request.GET.get("state") or ""
-    if not state or state != blob.get("state"):
+    # M9 A-6: constant-time comparison (the state is a 128-bit random
+    # value, so plain != is not practically exploitable, but the
+    # comparison costs nothing to make uniform).
+    if not state or not hmac.compare_digest(state, blob.get("state") or ""):
         return _fail("state-mismatch")
 
     try:
