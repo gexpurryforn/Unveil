@@ -2,7 +2,7 @@ asgiref==3.14.0
 cffi==2.1.1
 cryptography==51.0.1
 dj-database-url==3.2.0
-Django==5.2.20
+Django==6.1.4
 # gunicorn (M9 S-4): production WSGI server. Justification: Django's
 # runserver is documented not-for-production and the deployment image
 # previously ran it as root; gunicorn is the standard multi-worker
